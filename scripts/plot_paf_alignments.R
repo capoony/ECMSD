@@ -243,7 +243,8 @@ for (i in seq_len(nrow(top_refs))) {
       # --- Panel 2: sequencing depth (log scale so low-depth regions
       # remain visible next to high peaks; log1p handles depth == 0) ---
       p_depth <- ggplot(depth_df, aes(x = pos, y = depth)) +
-        geom_area(fill = "black", alpha = 0.7) +
+        geom_area(fill = if (identical(status, "ambiguous")) "grey80" else "black",
+          alpha = if (identical(status, "ambiguous")) 1 else 0.7) +
         scale_x_continuous(
           limits = c(0, ref_len_val),
           labels = function(x) paste0(round(x / 1e3, 1), " kb")
