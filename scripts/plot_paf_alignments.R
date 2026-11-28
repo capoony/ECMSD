@@ -73,7 +73,10 @@ ref_tbl <- read.table(ref_summary,
 )
 ref_tbl <- ref_tbl[!is.na(ref_tbl$taxon_name) & ref_tbl$taxon_name != "NA", ]
 
-# Take the top-N references by read count
+# Rank by fit first (a poor_fit reference never ranks in front of a better-fitting one),
+# then by read count as in the ref_summary (order() is stable).
+ref_tbl <- ref_tbl[order(mapply(function(r, t) identical(status_of(r, t), "poor_fit"),
+                                ref_tbl$ref_name, ref_tbl$taxid)), ]
 top_refs <- head(ref_tbl, top_n)
 
 cat(sprintf("Plotting alignments for %d references...\n", nrow(top_refs)))
@@ -216,7 +219,8 @@ for (i in seq_len(nrow(top_refs))) {
       # --- Panel 1: alignment coverage (breadth) — rectangle per alignment ---
       p_cov <- ggplot(paf_sub) +
         geom_rect(aes(xmin = tstart, xmax = tend, ymin = 0, ymax = 1),
-          fill = "black", alpha = 0.3, colour = NA
+          fill = if (identical(status, "ambiguous")) "grey80" else "black",
+          alpha = if (identical(status, "ambiguous")) 1 else 0.3, colour = NA
         ) +
         scale_x_continuous(
           limits = c(0, ref_len_val),

@@ -219,11 +219,24 @@ if (!no_data) {
     p2 <- p2 +
       geom_col(aes(fill = status), colour = "grey30", linewidth = 0.2) +
       scale_fill_manual(values = status_colours, drop = TRUE, name = "Call status") +
-      labs(subtitle = paste(strwrap(paste("Sample:", verdict), width = 90), collapse = "\n"),
-           caption = "Only confident taxa are species calls; see Mito_calls.txt for the reasons.") +
-      # bold green when all calls are confident, bold red otherwise
-      theme(plot.subtitle = element_text(face = "bold",
-              colour = if (isTRUE(verdict == "all calls confident")) "#007A33" else "#C00000"))
+      theme(plot.subtitle = element_text(size = 11))
+    # "Sample:" black, the first clause of the verdict bold (green if all confident, else red),
+    # the rest of the verdict plain black above the caption. ggplot2 colours a whole subtitle,
+    # so the bold clause is a coloured overlay on a phantom copy (ggtext would add a dependency).
+    head <- sub("[:,;].*$", "", verdict)
+    tail <- trimws(sub("^[^:,;]*[:,;]?", "", verdict))
+    p2 <- p2 +
+      labs(subtitle = bquote("Sample: " * phantom(bold(.(head)))),
+           caption = paste(c(strwrap(tail, width = 100),
+                             "Only confident taxa are species calls; see Mito_calls.txt for the reasons."),
+                           collapse = "\n"))
+    g2 <- ggplotGrob(p2)
+    g_col <- ggplotGrob(p2 + labs(subtitle = bquote(phantom("Sample: ") * bold(.(head)))) +
+      theme(plot.subtitle = element_text(size = 11,
+              colour = if (isTRUE(verdict == "all calls confident")) "#007A33" else "#C00000")))
+    k <- which(g2$layout$name == "subtitle")
+    p2 <- gtable::gtable_add_grob(g2, g_col$grobs[[k]], t = g2$layout$t[k], l = g2$layout$l[k],
+                                  b = g2$layout$b[k], r = g2$layout$r[k], name = "status")
   } else {
     p2 <- p2 + geom_col()
   }
