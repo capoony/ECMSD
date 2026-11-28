@@ -34,7 +34,7 @@ ALL ARGUMENTS:
   -f | --fwd FWD_FASTQ                      Path to the forward FASTQ file (default: None)
   -r | --rev REV_FASTQ                      Path to the reverse FASTQ file (default: None)
   -m | --merged MERGED_FASTQ                Path to merged FASTQ file (default: None)
-  -u | --cov-threshold THRESHOLD            Minimum % of reference covered by reads to retain it (default: 25)
+  -u | --cov-threshold THRESHOLD            Minimum % of reference covered by reads to retain it (default: 10)
   -n | --top-n N                            Number of top references to generate alignment plots for (default: 25)
   -q | --mapping_quality QUALITY            Drop reads whose best alignments all have a lower MAPQ (default: 0 = no MAPQ filtering)
      | --seed-k K                           minimap2 k-mer size (default: 17)
@@ -85,7 +85,7 @@ EOF
 fwd=""
 rev=""
 merged=""
-cov_threshold=25
+cov_threshold=10
 top_n=25
 quality=0
 seed_k=17
