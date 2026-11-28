@@ -38,6 +38,22 @@ if (nchar(calls_file) > 0 && file.exists(calls_file)) {
     for (u in strsplit(calls$taxids[i], ",", fixed = TRUE)[[1]]) unit_status[u] <- calls$status[i]
   }
 }
+# Share of the assigned (weighted) reads per reference unit, from the per-read summary
+# next to the ref_summary; the same numbers as the proportions plot.
+unit_share <- numeric(0)
+summary_file <- sub("\\.ref_summary\\.txt$", ".txt", ref_summary)
+if (file.exists(summary_file)) {
+  s <- fread(summary_file, sep = "\t", colClasses = list(character = "TaxID"))
+  if (!"Weight" %in% names(s)) s[, Weight := 1]
+  s <- s[, .(w = sum(Weight)), by = TaxID]
+  unit_share <- setNames(s$w / sum(s$w), s$TaxID)
+}
+share_of <- function(ref_name, taxid) {
+  v <- unit_share[c(ref_name, as.character(taxid))]
+  v <- v[!is.na(v)]
+  if (length(v) == 0) NA_real_ else v[[1]]
+}
+
 status_of <- function(ref_name, taxid) {
   s <- unit_status[c(ref_name, as.character(taxid))]
   s <- s[!is.na(s)]
@@ -191,6 +207,11 @@ for (i in seq_len(nrow(top_refs))) {
       # Per-position depth (also used below to compute breadth-of-coverage %)
       depth_df <- compute_depth(paf_sub)
       coverage_pct <- 100 * sum(depth_df$depth > 0) / ref_len_val
+      share <- share_of(ref_name, taxid)
+      rest <- sprintf("%sRank %d  |  %d compatible reads%s  |  %.1f%% coverage",
+                      if (is.na(status)) "" else "  |  ", i, read_count,
+                      if (is.na(share)) "" else sprintf(" (%.1f%% of assigned reads)", 100 * share),
+                      coverage_pct)
 
       # --- Panel 1: alignment coverage (breadth) — rectangle per alignment ---
       p_cov <- ggplot(paf_sub) +
@@ -203,11 +224,8 @@ for (i in seq_len(nrow(top_refs))) {
         ) +
         labs(
           title = sprintf("%s  [taxID: %s]", gsub("_", " ", display_name), taxid),
-          subtitle = sprintf(
-            "%sRank %d  |  %d compatible reads  |  %.1f%% coverage",
-            if (is.na(status)) "" else paste0("Call: ", status, "  |  "),
-            i, read_count, coverage_pct
-          ),
+          # the status word is left blank here and drawn in colour on top (below)
+          subtitle = if (is.na(status)) rest else bquote("Call: " * phantom(bold(.(status))) * .(rest)),
           x = "Reference position (bp)", y = "Coverage"
         ) +
         theme_bw(base_size = 20) +
@@ -231,11 +249,22 @@ for (i in seq_len(nrow(top_refs))) {
           breaks = log_depth_breaks(max(depth_df$depth, na.rm = TRUE)),
           labels = scales::label_comma()
         ) +
-        labs(x = "Reference position (bp)", y = "Depth (×, log scale)") +
+        labs(x = "Reference position (bp)", y = "Depth (reads, log scale)") +
         theme_bw(base_size = 20)
 
       png(png_path, width = 1800, height = 1050, res = 150)
       g1 <- ggplotGrob(p_cov)
+      if (!is.na(status)) {
+        # Only the status word in colour: overlay a subtitle that is blank except for it
+        # (ggplot2 colours a whole subtitle; ggtext would add a dependency)
+        g_col <- ggplotGrob(p_cov +
+          labs(subtitle = bquote(phantom("Call: ") * bold(.(status)) * phantom(.(rest)))) +
+          theme(plot.subtitle = element_text(size = 16,
+            colour = if (status == "confident") "#007A33" else "#C00000")))
+        k <- which(g1$layout$name == "subtitle")
+        g1 <- gtable::gtable_add_grob(g1, g_col$grobs[[k]], t = g1$layout$t[k], l = g1$layout$l[k],
+                                      b = g1$layout$b[k], r = g1$layout$r[k], name = "status")
+      }
       g2 <- ggplotGrob(p_depth)
       # Equalise column widths so plot boxes align on the x-axis
       max_widths <- grid::unit.pmax(g1$widths, g2$widths)

@@ -136,6 +136,10 @@ if (file.exists(calls_file)) {
     summarise(status = if (n_distinct(status) == 1) first(status) else "mixed", .groups = "drop")
 }
 
+# Fixed colours, so a status looks the same in every sample and plot; confident green, poor_fit red
+status_colours <- c(confident = "#007A33", ambiguous = "#E69F00", poor_fit = "#C00000",
+                    low_evidence = "#D9D9D9", mixed = "#CC79A7")
+
 print("Identifying top 10 taxa by total reads...")
 
 # Identify top 10 taxa by total reads
@@ -160,9 +164,16 @@ if (no_data) {
     st <- taxon_status$status[match(x, as.character(taxon_status[[Taxon]]))]
     ifelse(is.na(st), x, paste0(x, " (", st, ")"))
   }
-  # Plot histogram of read lengths for top 10 taxa
-  p1 <- ggplot(top_taxa, aes(x = Length, y = TotalReads, color = !!sym(Taxon))) +
-    geom_col(width = 1) +
+  # Plot histogram of read lengths for top 10 taxa, bars filled by call status when known
+  if (is.null(taxon_status)) {
+    p1 <- ggplot(top_taxa, aes(x = Length, y = TotalReads, color = !!sym(Taxon))) + geom_col(width = 1)
+  } else {
+    top_taxa$status <- taxon_status$status[match(as.character(top_taxa[[Taxon]]), as.character(taxon_status[[Taxon]]))]
+    p1 <- ggplot(top_taxa, aes(x = Length, y = TotalReads, fill = status)) +
+      geom_col(width = 1) +
+      scale_fill_manual(values = status_colours, drop = TRUE, name = "Call status")
+  }
+  p1 <- p1 +
     facet_wrap(as.formula(paste("~", Taxon)), scales = "free_y", labeller = as_labeller(facet_label)) +
     labs(title = "Top 10 Taxa by Read Length", x = "Read Length", y = "Total Reads") +
     theme_bw() +
@@ -205,14 +216,14 @@ if (!no_data) {
     theme_bw() +
     theme(axis.text.x = element_text(angle = 45, hjust = 1))
   if ("status" %in% names(data_sub2)) {
-    # Fixed colours, so a status looks the same in every sample (Okabe-Ito, colour-blind safe)
-    status_colours <- c(confident = "#0072B2", ambiguous = "#E69F00", poor_fit = "#999999",
-                        low_evidence = "#D9D9D9", mixed = "#CC79A7")
     p2 <- p2 +
       geom_col(aes(fill = status), colour = "grey30", linewidth = 0.2) +
       scale_fill_manual(values = status_colours, drop = TRUE, name = "Call status") +
-      labs(subtitle = paste("Sample:", verdict),
-           caption = "Only confident taxa are species calls; see Mito_calls.txt for the reasons.")
+      labs(subtitle = paste(strwrap(paste("Sample:", verdict), width = 90), collapse = "\n"),
+           caption = "Only confident taxa are species calls; see Mito_calls.txt for the reasons.") +
+      # bold green when all calls are confident, bold red otherwise
+      theme(plot.subtitle = element_text(face = "bold",
+              colour = if (isTRUE(verdict == "all calls confident")) "#007A33" else "#C00000"))
   } else {
     p2 <- p2 + geom_col()
   }
