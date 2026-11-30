@@ -137,7 +137,7 @@ if (file.exists(calls_file)) {
 }
 
 # Fixed colours, so a status looks the same in every sample and plot; confident green, poor_fit red
-status_colours <- c(confident = "#007A33", ambiguous = "#E69F00", shadowed = "#56B4E9", poor_fit = "#C00000",
+status_colours <- c(confident = "#007A33", ambiguous = "#E69F00", unresolved = "#56B4E9", poor_fit = "#C00000",
                     low_evidence = "#D9D9D9", mixed = "#CC79A7")
 
 print("Identifying top 10 taxa by total reads...")

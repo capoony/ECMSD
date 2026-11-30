@@ -362,10 +362,11 @@ def call(refs, metrics, credible, min_disc_reads, min_decline=0.9, min_breadth_r
                   min_breadth_ratio of the breadth expected from their depth (reads from one region)
     ambiguous     shares more than max_overlap (Jaccard) of its compatible reads with another credible
                   reference; such references are linked into one group (single linkage)
-    shadowed      not the top reference, and its discriminatory reads are below min_disc_fraction of its
-                  compatible reads: no evidence beyond the dominant call (not a bad fit)
+    unresolved    not the top reference, and its discriminatory reads are below min_disc_fraction of its
+                  compatible reads: the other references explain its reads, so its presence can be
+                  neither confirmed nor ruled out (not a bad fit)
     low_evidence  credible only through discriminatory reads at the -N limit
-    confident     none of the above. poor_fit > ambiguous > shadowed > low_evidence > confident.
+    confident     none of the above. poor_fit > ambiguous > unresolved > low_evidence > confident.
     """
     cred = sorted(credible, key=lambda r: (-refs[r].disc, r))
     parent = {r: r for r in cred}
@@ -402,14 +403,14 @@ def call(refs, metrics, credible, min_disc_reads, min_decline=0.9, min_breadth_r
         if ratio is not None and ratio < min_breadth_ratio:
             poor.append("breadth_ratio<%g" % min_breadth_ratio)
         low = ev.disc - ev.limit < min_disc_reads
-        shadow = r != top and ev.compat > 0 and ev.disc / ev.compat < min_disc_fraction
+        unresolved = r != top and ev.compat > 0 and ev.disc / ev.compat < min_disc_fraction
         if r in gid:
             why.append("shares>%g_with:%s" % (max_overlap, ",".join(x for x in members[root(r)] if x != r)))
-        if shadow:
+        if unresolved:
             why.append("discriminatory_fraction<%g" % min_disc_fraction)
         if low:
             why.append("credible_only_with_reads_at_N_limit")
-        status = ("poor_fit" if poor else "ambiguous" if r in gid else "shadowed" if shadow
+        status = ("poor_fit" if poor else "ambiguous" if r in gid else "unresolved" if unresolved
                   else "low_evidence" if low else "confident")
         out[r] = (",".join("%s:%.2f" % (b, j) for b, j in sorted(overlap[r], key=lambda x: -x[1])) or "-",
                   status, gid.get(r, "-"), ";".join(poor + why) or "-")
@@ -480,7 +481,7 @@ def main(argv=None):
     p.add_argument("--max-overlap", type=float, default=0.5,
                    help="call: credible references sharing more than this fraction (Jaccard) of their compatible reads form an ambiguous group (default: 0.5)")
     p.add_argument("--min-disc-fraction", type=float, default=0.05,
-                   help="call: a reference other than the top one whose discriminatory reads are below this fraction of its compatible reads is labelled shadowed (no evidence beyond the dominant call); 0 disables (default: 0.05)")
+                   help="call: a reference other than the top one whose discriminatory reads are below this fraction of its compatible reads is labelled unresolved (its presence can be neither confirmed nor ruled out); 0 disables (default: 0.05)")
     args = p.parse_args(argv)
 
     with opener(args.PAF) as fh:

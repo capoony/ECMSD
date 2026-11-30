@@ -48,7 +48,7 @@ ALL ARGUMENTS:
      | --min-decline D                       Label a reported reference poor_fit when the edit distance decline of its discriminatory reads is below D (default: 0.9)
      | --min-breadth-ratio R                 ... or when their breadth is below R times the breadth expected from their depth; 0 disables (default: 0.5)
      | --max-overlap J                       Label reported references that share more than J (Jaccard) of their compatible reads as one ambiguous group (default: 0.5)
-     | --min-disc-fraction F                 Label a reported reference other than the top one shadowed when its discriminatory reads are below F of its compatible reads (no evidence beyond the dominant call); 0 disables (default: 0.05)
+     | --min-disc-fraction F                 Label a reported reference other than the top one unresolved when its discriminatory reads are below F of its compatible reads (its presence can be neither confirmed nor ruled out); 0 disables (default: 0.05)
      | --min-aln-len N                       Minimum alignment length in bp of a read that counts as discriminatory evidence; lower it for very short reads (default: 20)
      | --no-dedup                            Count PCR duplicates (same references, start, end and strand) as separate reads in the evidence table
      | --group-by-taxid MODE                 auto, yes or no: count all references of one taxid (FASTA headers <taxid>|<accession>, e.g. several haplotypes of a species) as one unit for evidence, credibility and assignment; auto = yes when the database has several references of a taxid (default: auto)
@@ -691,7 +691,7 @@ if [[ ! -f "${summary_file}" ]]; then
     exit 1
 fi
 
-# One row per call with a status (confident, ambiguous, shadowed, poor_fit, low_evidence).
+# One row per call with a status (confident, ambiguous, unresolved, poor_fit, low_evidence).
 python3 "${SCRIPT_DIR}/call_species.py" \
     --Evidence "${EVIDENCE_OUT}" \
     --Summary "${output_base}.txt" \

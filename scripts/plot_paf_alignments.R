@@ -216,8 +216,8 @@ for (i in seq_len(nrow(top_refs))) {
                       if (is.na(share)) "" else sprintf(" (%.1f%% of assigned reads)", 100 * share),
                       coverage_pct)
 
-      # Ambiguous and shadowed calls are drawn grey: the reads do not single this reference out
-      faded <- status %in% c("ambiguous", "shadowed")
+      # Ambiguous and unresolved calls are drawn grey: the reads do not single this reference out
+      faded <- status %in% c("ambiguous", "unresolved")
       # --- Panel 1: alignment coverage (breadth) — rectangle per alignment ---
       p_cov <- ggplot(paf_sub) +
         geom_rect(aes(xmin = tstart, xmax = tend, ymin = 0, ymax = 1),

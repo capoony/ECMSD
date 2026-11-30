@@ -390,7 +390,7 @@ output_directory/
   - `confident`: the reads fit this reference as well as reads fit their own species, and they separate it from the other reported references;
   - `ambiguous`: references that share most of their reads (one row per group, e.g. `Drosophila group: D. mauritiana / D. simulans`); the reads cannot tell which of them is present;
   - `poor_fit`: the reads fit the reference worse than reads fit their own species, or only in one region: a relative of the source, not the source (the species or its haplotype is probably missing from the database, see `--extend-db`);
-  - `shadowed`: not the top reference, and its discriminatory reads are below `--min-disc-fraction` (0.05) of its compatible reads: no evidence beyond the dominant call (a closer relative explains the reads). Not a bad fit, so it is not `poor_fit`; a real low-level contaminant next to a dominant relative gets this label too;
+  - `unresolved`: not the top reference, and its discriminatory reads are below `--min-disc-fraction` (0.05) of its compatible reads. Almost all reads compatible with it are also compatible with other references, so its presence can be neither confirmed nor ruled out. It may be a false call caused by a related species, or a real species at a low level. `unresolved` does not mean absent: a real close relative of the main species can get it even at 2 % of the reads. Not a bad fit, so it is not `poor_fit`. Unlike `ambiguous` (references that share too many reads to tell apart), `unresolved` is one reference with few discriminatory reads;
   - `low_evidence`: reported only through reads at the minimap2 `-N` limit.
 
   The same summary is printed at the end of the run.
