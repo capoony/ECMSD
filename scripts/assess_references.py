@@ -353,7 +353,8 @@ def jaccard(refs, a, b):
     return both / union if union else 0.0
 
 
-def call(refs, metrics, credible, min_disc_reads, min_decline=0.9, min_breadth_ratio=0.5, max_overlap=0.5):
+def call(refs, metrics, credible, min_disc_reads, min_decline=0.9, min_breadth_ratio=0.5, max_overlap=0.5,
+         min_disc_fraction=0.05):
     """Label the credible references: {ref: (overlap, status, group, reason)}. With --group-by-taxid
     the references are taxid units, so overlap, decline and breadth ratio are per unit.
 
@@ -361,8 +362,10 @@ def call(refs, metrics, credible, min_disc_reads, min_decline=0.9, min_breadth_r
                   min_breadth_ratio of the breadth expected from their depth (reads from one region)
     ambiguous     shares more than max_overlap (Jaccard) of its compatible reads with another credible
                   reference; such references are linked into one group (single linkage)
+    shadowed      not the top reference, and its discriminatory reads are below min_disc_fraction of its
+                  compatible reads: no evidence beyond the dominant call (not a bad fit)
     low_evidence  credible only through discriminatory reads at the -N limit
-    confident     none of the above. poor_fit outranks ambiguous, which outranks low_evidence.
+    confident     none of the above. poor_fit > ambiguous > shadowed > low_evidence > confident.
     """
     cred = sorted(credible, key=lambda r: (-refs[r].disc, r))
     parent = {r: r for r in cred}
@@ -388,6 +391,7 @@ def call(refs, metrics, credible, min_disc_reads, min_decline=0.9, min_breadth_r
     for n, (rt, ms) in enumerate((x for x in members.items() if len(x[1]) > 1), 1):
         for r in ms:
             gid[r] = "G%d" % n
+    top = cred[0] if cred else None
     out = {}
     for r in cred:
         ev, m = refs[r], metrics[r]
@@ -398,11 +402,15 @@ def call(refs, metrics, credible, min_disc_reads, min_decline=0.9, min_breadth_r
         if ratio is not None and ratio < min_breadth_ratio:
             poor.append("breadth_ratio<%g" % min_breadth_ratio)
         low = ev.disc - ev.limit < min_disc_reads
+        shadow = r != top and ev.compat > 0 and ev.disc / ev.compat < min_disc_fraction
         if r in gid:
             why.append("shares>%g_with:%s" % (max_overlap, ",".join(x for x in members[root(r)] if x != r)))
+        if shadow:
+            why.append("discriminatory_fraction<%g" % min_disc_fraction)
         if low:
             why.append("credible_only_with_reads_at_N_limit")
-        status = "poor_fit" if poor else "ambiguous" if r in gid else "low_evidence" if low else "confident"
+        status = ("poor_fit" if poor else "ambiguous" if r in gid else "shadowed" if shadow
+                  else "low_evidence" if low else "confident")
         out[r] = (",".join("%s:%.2f" % (b, j) for b, j in sorted(overlap[r], key=lambda x: -x[1])) or "-",
                   status, gid.get(r, "-"), ";".join(poor + why) or "-")
     return out
@@ -471,6 +479,8 @@ def main(argv=None):
                    help="call: poor_fit when the discriminatory breadth is below this fraction of the breadth expected from their depth (default: 0.5)")
     p.add_argument("--max-overlap", type=float, default=0.5,
                    help="call: credible references sharing more than this fraction (Jaccard) of their compatible reads form an ambiguous group (default: 0.5)")
+    p.add_argument("--min-disc-fraction", type=float, default=0.05,
+                   help="call: a reference other than the top one whose discriminatory reads are below this fraction of its compatible reads is labelled shadowed (no evidence beyond the dominant call); 0 disables (default: 0.05)")
     args = p.parse_args(argv)
 
     with opener(args.PAF) as fh:
@@ -480,7 +490,8 @@ def main(argv=None):
     with open(args.output, "w") as out:
         n_credible = write_table(refs, out, names, args.min_disc_reads, args.min_disc_breadth,
                                  args.min_disc_evenness, args.min_window_ratio, min_decline=args.min_decline,
-                                 min_breadth_ratio=args.min_breadth_ratio, max_overlap=args.max_overlap)
+                                 min_breadth_ratio=args.min_breadth_ratio, max_overlap=args.max_overlap,
+                                 min_disc_fraction=args.min_disc_fraction)
     print(f"Reference evidence: {stats['reads']} reads ({stats['duplicates']} PCR duplicates skipped), {stats['shared']} shared between references, "
           f"{stats['discriminatory']} discriminatory, {stats['weak']} with a unique but weak best alignment; "
           f"{n_credible} of {len(refs)} references credible. Written to: {args.output}")

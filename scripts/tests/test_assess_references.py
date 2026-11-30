@@ -318,6 +318,33 @@ class CallTests(unittest.TestCase):
         c = self.calls([aln(f"d{i}", "A", i * 19, dm=20, na=21 if i < 40 else 3) for i in range(50)])
         self.assertEqual(c["A"][1], "low_evidence")
 
+    @staticmethod
+    def shadow_lines():
+        # A: 900 discriminatory reads. B: 30 discriminatory reads among 630 compatible ones (4.8%)
+        lines = [aln(f"a{i}", "A", i, dm=20) for i in range(900)]
+        lines += [aln(f"s{i}", r, i, nc=2) for i in range(600) for r in ("A", "B")]
+        lines += [aln(f"b{i}", "B", i * 19 + 7, dm=20) for i in range(30)]
+        return lines
+
+    def test_non_top_with_few_discriminatory_reads_per_compatible_read_is_shadowed(self):
+        c = self.calls(self.shadow_lines())
+        self.assertEqual((c["A"][1], c["B"][1]), ("confident", "shadowed"))
+        self.assertIn("discriminatory_fraction<0.05", c["B"][3])
+
+    def test_top_reference_is_never_shadowed(self):
+        # A is the only credible reference: 30 discriminatory reads among 630 compatible ones
+        lines = [aln(f"s{i}", r, i, nc=2) for i in range(600) for r in ("A", "C")]
+        lines += [aln(f"a{i}", "A", i * 19 + 7, dm=20) for i in range(30)]
+        self.assertEqual(self.calls(lines)["A"][1], "confident")
+
+    def test_fraction_at_the_cutoff_is_not_shadowed(self):
+        c = self.calls(self.shadow_lines(), min_disc_fraction=30 / 630)
+        self.assertEqual(c["B"][1], "confident")
+
+    def test_zero_cutoff_switches_the_rule_off(self):
+        c = self.calls(self.shadow_lines(), min_disc_fraction=0)
+        self.assertEqual(c["B"][1], "confident")
+
 
     def test_labels_are_per_taxid_unit_when_grouping(self):
         # two haplotypes of taxid 1 and a reference of taxid 2; 100 reads fit all three

@@ -9,6 +9,8 @@ Weight). One row per call, sorted by proportion:
   ambiguous     references that share most of their compatible reads with each other (one
                 row per group, e.g. 'Drosophila group: D. mauritiana / D. simulans'); the reads
                 cannot tell which of them is present
+  shadowed      not the top reference, and fewer than --min-disc-fraction of its compatible reads
+                are discriminatory: no evidence beyond the dominant call (not a bad fit)
   poor_fit      the reads fit the reference worse than reads fit their own species (or only one
                 region of it fits): a relative of the source, not the source. A group whose
                 members all fit poorly is one poor_fit row.
