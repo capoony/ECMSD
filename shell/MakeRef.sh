@@ -175,9 +175,9 @@ rename_fasta_headers() {
 
     echo "Renaming FASTA headers to include taxid... "
     python3 "${SCRIPT_DIR}/renameFASTA_taxid.py" \
-        --Taxid "${WD}/nucl_refseq.accession2taxid.tsv" \
-        --input "${WD}/mitochondrion_refseq.fa.gz" \
-        --output "${WD}/mitochondrion_refseq_taxid.fna.tmp"
+        --Taxid nucl_refseq.accession2taxid.tsv \
+        --input mitochondrion_refseq.fa.gz \
+        --output mitochondrion_refseq_taxid.fna.tmp
     mv mitochondrion_refseq_taxid.fna.tmp mitochondrion_refseq_taxid.fna
 
     if [ ! -f "mitochondrion_refseq_taxid.fna" ]; then
@@ -309,6 +309,14 @@ info_get() {
     [ -f "${INFO_FILE}" ] && awk -F'\t' -v k="$1" '$1 == k { print $2 }' "${INFO_FILE}" || true
 }
 
+# Largest number of references that share one taxid (more than 1 only with --extend-db haplotypes);
+# ECMSD.sh reads it from db_info.txt instead of decompressing the database on every run.
+max_refs_per_taxid() {
+    local files=("${REF_FILE}")
+    [ -f "${EXTRA_FILE}" ] && files+=("${EXTRA_FILE}")
+    gzip -dc "${files[@]}" | grep '^>' | cut -d'|' -f1 | sort | uniq -c | awk 'm < $1 { m = $1 } END { print m + 0 }'
+}
+
 # Function to write db_info.txt: the version of every part of the database.
 # Arguments: build date, date of the last extension.
 write_db_info() {
@@ -322,6 +330,7 @@ write_db_info() {
         printf 'taxdump_downloaded\t%s\n' "$(cat "${FULL_DIR}/downloaded" 2>/dev/null || echo unknown)"
         printf 'n_references\t%s\n' "$(gzip -dc "${REF_FILE}" | grep -c '^>')"
         printf 'n_extra_references\t%s\n' "${n_extra}"
+        printf 'max_refs_per_taxid\t%s\n' "$(max_refs_per_taxid)"
         printf 'extended\t%s\n' "${2:-never}"
     } >"${INFO_FILE}.tmp"
     mv "${INFO_FILE}.tmp" "${INFO_FILE}"

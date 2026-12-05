@@ -31,6 +31,10 @@
 
 ### Changed
 
+- **`scripts/common.py`**: one `opener` (plain, gzip by content, `-`), `ref_taxid` and `load_names` replace the copies in `select_best_alignments.py`, `assess_references.py`, `LinkTaxonomy.py`, `renameFASTA_taxid.py`, `extend_refs.py`, `trim_taxdump.py` and `coverage.py`
+- **`scripts/LinkTaxonomy.py`**, **`scripts/renameFASTA_taxid.py`**: `argparse` instead of `optparse`, and importable without side effects. `LinkTaxonomy.py` requires `--Evidence`; the mode without it, `load_best_hits` and the `--MapQuality` default of 20 are gone
+- **`shell/MakeRef.sh`**, **`ECMSD.sh`**: `db_info.txt` records `max_refs_per_taxid`, so a run no longer decompresses the whole database to count references per taxid (databases without it are counted as before)
+- **tests**: `test_makeref.py` builds and updates a database with stubs of `wget`, `bbmask.sh` and `pigz`; `test_common.py`
 - **`shell/MakeRef.sh`**: `--force-rebuild` on a complete database now runs the staged `--update-db` build without the release check, so the old database stays usable until the swap and the extra references are re-checked against the new taxonomy; it needs the disk space of a full build next to the existing database. A missing or incomplete database is still discarded and built in place
 - **`ECMSD.sh`**: the default `--cov-threshold` is 10% (it was 5% since v1.3.3). With the discriminatory-evidence step, 5% still reported two spurious taxa with 5-8% breadth on the test sample. 25% removed them too, but on the 33-scenario benchmark it lowered truth recall from 0.96 (5% and 10%) to 0.85 with no gain in wrong confident calls (0 at every threshold): it drops rare species in shallow samples (*G. bimaculatus* at 10% of the reads: 19% breadth). The confidence labels, not this threshold, keep wrong calls out
 - **`ECMSD.sh`**: the default `-q/--mapping_quality` is now 0 (no MAPQ filtering) and drops reads whose compatible alignments all have a lower MAPQ. It was 20 and applied to a single `--secondary=no` pass, which discarded correct reads with ambiguous (MAPQ 0) alignments between related mitogenomes
@@ -42,6 +46,9 @@
 
 ### Fixed
 
+- **`scripts/call_species.py`**: a reference named `<taxid>|<accession>` in the evidence table (an added reference with a taxid that RefSeq lacks) is found by its taxid in `Mito_summary.txt`. It was silently reported as `confident` under its taxid number, losing its status, reason and name; a summary reference missing from the evidence table is now an error
+- **`shell/MakeRef.sh`**: `--update-db` and `--force-rebuild` on a complete database failed in the header renaming step, which looked for its inputs in the database folder instead of the staging folder `update.new/`
+- **`scripts/LinkTaxonomy.py`**: keeps only the length and MAPQ of each read in memory, not its whole PAF line; `scripts/assess_references.py` and `scripts/coverage.py` keep a hash instead of the duplicate key
 - **`shell/MakeRef.sh`**: no longer activates the hard-coded conda environment `/media/inter/pipelines/ECMSD_old/scripts/conda_env`, which broke `--create-db`, `--update-db` and `--extend-db` on every other machine; database jobs now run in the environment ECMSD was started from
 
 ---

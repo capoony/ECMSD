@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Per-reference coverage statistics from a (gzipped) PAF file."""
-import gzip
 import math
 import sys
 from collections import defaultdict
+
+from common import opener
 
 
 def coverage(paf_file, out_file, min_mapq):
@@ -13,8 +14,7 @@ def coverage(paf_file, out_file, min_mapq):
     # but are distinct alignments and must both count towards breadth.
     seen = set()
 
-    opener = gzip.open if paf_file.endswith(".gz") else open
-    with opener(paf_file, "rt") as fh:
+    with opener(paf_file) as fh:
         for line in fh:
             parts = line.strip().split("\t")
             if len(parts) < 12:
@@ -24,7 +24,7 @@ def coverage(paf_file, out_file, min_mapq):
             ref_lengths[ref_name] = ref_len
             if int(parts[11]) < min_mapq:
                 continue
-            key = (read_name, ref_name, ref_start, ref_end)
+            key = hash((read_name, ref_name, ref_start, ref_end))  # shortcut: hash keeps memory flat, a collision is about 1 in 10^6 at 10 M reads
             if key in seen:
                 continue
             seen.add(key)

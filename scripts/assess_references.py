@@ -58,9 +58,10 @@ number of reported alignments exceeds --max-alns (the minimap2 -N of the mapping
 in the column discriminatory_at_limit.
 """
 import argparse
-import gzip
 import math
 import sys
+
+from common import load_names, opener, ref_taxid
 
 NBINS = 20
 SUBWIN = 100   # bp; the densest-window share slides in steps of SUBWIN
@@ -70,23 +71,6 @@ HEADER = ["reference", "taxon_name", "ref_length", "compatible_reads", "discrimi
           "compatible_depth", "discriminatory_depth", "compatible_evenness",
           "discriminatory_evenness", "breadth_ratio", "discriminatory_windows", "window_ratio", "max_1kb_share", "discriminatory_identity", "discriminatory_exact", "edit_distance_decline", "duplicate_fraction", "credible", "reason",
           "credible_overlap", "call_status", "call_group", "call_reason"]
-
-
-def opener(path, encoding=None):
-    if path == "-":
-        return sys.stdin
-    return gzip.open(path, "rt", encoding=encoding) if path.endswith(".gz") else open(path, "rt", encoding=encoding)
-
-
-def load_names(path):
-    """taxid -> scientific name from an NCBI names.dmp."""
-    names = {}
-    with opener(path, "latin-1") as fh:
-        for line in fh:
-            if "scientific name" in line:
-                its = [x.replace("\t", "") for x in line.rstrip().split("|")]
-                names[its[0]] = its[1]
-    return names
 
 
 def iter_reads(fh):
@@ -122,11 +106,6 @@ def parse_alignment(f):
         elif key == "dt:i:":
             dt = int(tag[5:])
     return (f[5], int(f[6]), int(f[7]), int(f[8]), int(f[1]), int(f[3]) - int(f[2]), int(f[10]), AS, NM, dm, na, f[4], dt)
-
-
-def ref_taxid(ref):
-    """Taxid of a reference named "<taxid>" or "<taxid>|<accession>"."""
-    return ref.split("|", 1)[0]
 
 
 def identity(a):
@@ -209,6 +188,7 @@ def collect(fh, min_margin=10, min_aln_len=20, min_aln_frac=0.5, min_identity=0.
         compat_refs = {a[0] for a in compat}
         if dedup:
             key = frozenset((a[0], a[2], a[3], a[11]) for a in compat)
+            key = hash(key)  # shortcut: a 64-bit hash instead of the key keeps memory flat; a collision (about 1 in 10^6 at 10 M reads) would drop one read as a duplicate
             if key in seen:
                 stats["duplicates"] += 1
                 for ref in compat_refs:

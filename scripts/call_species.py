@@ -25,17 +25,24 @@ import csv
 import sys
 from collections import defaultdict
 
+from common import ref_taxid
+
 HEADER = ["call", "status", "proportion", "weighted_reads", "fraction_of_all_reads", "taxids", "members", "reason"]
 
 
 def load_calls(path):
-    """reference -> (name, status, group, reason) for the credible references."""
-    out = {}
+    """reference -> (name, status, group, reason) for the credible references. A reference named
+    <taxid>|<accession> is also found by its taxid, which is how the Mito_summary.txt names it (the
+    first row of the table, the one with most discriminatory reads, wins when several share a taxid)."""
+    out, by_taxid = {}, {}
     with open(path) as fh:
         for r in csv.DictReader(fh, delimiter="\t"):
             if r.get("credible") == "yes":
-                out[r["reference"]] = (r["taxon_name"].replace("_", " "), r["call_status"],
-                                       r["call_group"], r["call_reason"])
+                out[r["reference"]] = v = (r["taxon_name"].replace("_", " "), r["call_status"],
+                                           r["call_group"], r["call_reason"])
+                by_taxid.setdefault(ref_taxid(r["reference"]), v)
+    for taxid, v in by_taxid.items():
+        out.setdefault(taxid, v)
     return out
 
 
@@ -58,7 +65,9 @@ def make_calls(calls, weights, genus):
     """List of call rows and the sample verdict line."""
     groups = defaultdict(list)
     for ref in weights:
-        name, status, group, reason = calls.get(ref, (ref, "confident", "-", "-"))
+        if ref not in calls:
+            sys.exit(f"call_species.py: reference {ref} of the summary is not a credible reference of the evidence table")
+        name, status, group, reason = calls[ref]
         groups[group if group != "-" else "ref:" + ref].append((ref, name, status, reason))
     total = sum(weights.values())
     rows = []

@@ -46,6 +46,20 @@ class CallSpeciesTests(unittest.TestCase):
             row = dict(zip(lines[0].split("\t"), lines[1].split("\t")))
             self.assertEqual(row["fraction_of_all_reads"], want)
 
+    def test_reference_named_taxid_accession_is_found_by_its_taxid(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        ev, sm = d + "/ev.txt", d + "/sum.txt"
+        open(ev, "w").write("reference\tcredible\ttaxon_name\tcall_status\tcall_group\tcall_reason\n"
+                            "7|NC_1\tyes\tA_b\tpoor_fit\t-\tedit_distance_decline<0.9\n")
+        open(sm, "w").write("TaxID\tgenus\tWeight\n7\tA\t1\n")
+        rows, _ = cs.make_calls(cs.load_calls(ev), *cs.load_weights(sm))
+        self.assertEqual((rows[0][0], rows[0][1]), ("A b", "poor_fit"))
+
+    def test_reference_missing_from_the_evidence_is_an_error_not_confident(self):
+        with self.assertRaises(SystemExit):
+            cs.make_calls(CALLS, {"99": 5}, {"99": "Drosophila"})
+
 
 if __name__ == "__main__":
     unittest.main()

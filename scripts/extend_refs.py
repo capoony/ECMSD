@@ -14,7 +14,6 @@ Writes the accepted records with headers <taxid>|<id> (unmasked, for bbmask) and
 TSV log (id, taxid, length, note).
 """
 import argparse
-import gzip
 import json
 import re
 import sys
@@ -22,17 +21,12 @@ import time
 import urllib.parse
 import urllib.request
 
+from common import opener
+
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/"
 HEADER = re.compile(r"^(\d+)\|(\S+)$")
 MIN_LEN = 5000
 BATCH = 200
-
-
-def opener(path):
-    """Open plain or gzipped text; gzip is detected by content (temp names end in .tmp)."""
-    with open(path, "rb") as fh:
-        gz = fh.read(2) == b"\x1f\x8b"
-    return gzip.open(path, "rt", encoding="latin-1") if gz else open(path, encoding="latin-1")
 
 
 def read_fasta(fh):
@@ -52,11 +46,11 @@ def read_fasta(fh):
 
 def load_taxonomy(nodes, merged):
     """(set of taxids, old taxid -> current taxid)."""
-    with opener(nodes) as fh:
+    with opener(nodes, "rt", "latin-1") as fh:
         known = {line.split("\t|\t", 1)[0].strip() for line in fh}
     remap = {}
     if merged:
-        with opener(merged) as fh:
+        with opener(merged, "rt", "latin-1") as fh:
             for line in fh:
                 f = line.split("\t|\t")
                 remap[f[0].strip()] = f[1].strip().rstrip("\t|")
@@ -66,7 +60,7 @@ def load_taxonomy(nodes, merged):
 def existing_ids(path):
     if not path:
         return set()
-    with opener(path) as fh:
+    with opener(path, "rt", "latin-1") as fh:
         return {line[1:].split()[0].split("|", 1)[-1] for line in fh if line.startswith(">")}
 
 
@@ -74,7 +68,7 @@ def taxid_counts(*paths):
     """taxid -> number of references with that taxid in the given <taxid>|<id> FASTA files."""
     counts = {}
     for path in filter(None, paths):
-        with opener(path) as fh:
+        with opener(path, "rt", "latin-1") as fh:
             for line in fh:
                 if line.startswith(">"):
                     t = line[1:].split("|", 1)[0]
@@ -165,7 +159,7 @@ def main(argv=None):
     a = p.parse_args(argv)
     known, remap = load_taxonomy(a.nodes, a.merged)
     if a.fasta:
-        with opener(a.fasta) as fh:
+        with opener(a.fasta, "rt", "latin-1") as fh:
             records = list(read_fasta(fh))
     else:
         with open(a.accessions) as fh:

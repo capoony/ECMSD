@@ -3,9 +3,9 @@ import io
 import os
 import sys
 import tempfile
+import types
 import unittest
 
-sys.argv = sys.argv[:1]  # keep optparse from choking on unittest's own flags
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import assess_references as ar
@@ -109,17 +109,10 @@ class LinkTaxonomyGroupingTests(unittest.TestCase):
                   "7|a\t1000\t1\t0\t100\n7|b\t1200\t1\t0\t10\n9\t1000\t1\t0\t100\n")
         ev = tmp("reference\tdiscriminatory_reads\tcredible\n" +
                  ("7\t30\tyes\n9\t10\tyes\n" if group else "7|a\t0\tyes\n7|b\t0\tyes\n9\t10\tyes\n"))
-        saved = dict(vars(lt.options))
-        try:
-            for k, v in dict(Tax=nodes, Names=names, PAF=p, Coverage=cov, Evidence=ev, CovThreshold=50,
-                             MapQuality=0, TaxonomicHierarchy="species", OUT=os.path.join(d, "out"),
-                             GroupByTaxid=group).items():
-                setattr(lt.options, k, v)
-            lt.taxon_trace.cache_clear()
-            lt.run()
-        finally:
-            for k, v in saved.items():
-                setattr(lt.options, k, v)
+        lt.taxon_trace.cache_clear()
+        lt.run(types.SimpleNamespace(
+            Nodes=nodes, Names=names, PAF=p, Coverage=cov, Evidence=ev, CovThreshold=50, MapQuality=0,
+            TaxonomicHierarchy="species", output=os.path.join(d, "out"), GroupByTaxid=group))
         with open(os.path.join(d, "out.txt")) as fh:
             rows = [l.rstrip("\n").split("\t") for l in fh][1:]
         with open(os.path.join(d, "out.ref_summary.txt")) as fh:

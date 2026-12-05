@@ -46,18 +46,13 @@ and score difference to the best alignment of the read. This is slower and the
 table is large, so it is only written on request.
 """
 import argparse
-import gzip
 import sys
+
+from common import opener
 
 TABLE_HEADER = ("read\tref\tref_len\tref_start\tref_end\tquery_len\tquery_start\tquery_end\t"
                 "strand\taligned_len\tmapq\ttp\tAS\tNM\tbest\tAS_delta\tn_alignments\n")
 INF = float("inf")
-
-
-def opener(path, mode):
-    if path == "-":
-        return sys.stdin if mode.startswith("r") else sys.stdout
-    return gzip.open(path, mode) if path.endswith(".gz") else open(path, mode)
 
 
 def parse_tags(tail):

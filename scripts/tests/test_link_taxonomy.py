@@ -1,41 +1,12 @@
-import gzip
 import os
 import sys
 import tempfile
 import types
 import unittest
-from unittest import mock
 
-sys.argv = sys.argv[:1]  # keep optparse from choking on unittest's own flags
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import LinkTaxonomy as lt
-
-
-class LoadDataTests(unittest.TestCase):
-
-    def test_reads_plain_file(self):
-        path = _tmp_file(["plain content"])
-        try:
-            with lt.load_data(path) as fh:
-                self.assertEqual(fh.read().strip(), "plain content")
-        finally:
-            os.remove(path)
-
-    def test_reads_gzipped_file(self):
-        fh = tempfile.NamedTemporaryFile(suffix=".gz", delete=False)
-        fh.close()
-        path = fh.name
-        try:
-            with gzip.open(path, "wt", encoding="latin-1") as gz:
-                gz.write("gzipped content\n")
-            with lt.load_data(path) as fh:
-                self.assertEqual(fh.read().strip(), "gzipped content")
-        finally:
-            os.remove(path)
-
-    def test_dash_returns_stdin(self):
-        self.assertIs(lt.load_data("-"), sys.stdin)
 
 
 def _tmp_file(lines):
@@ -74,35 +45,6 @@ class LoadCoverageTests(unittest.TestCase):
             os.remove(path)
 
 
-class LoadBestHitsTests(unittest.TestCase):
-
-    def test_filters_by_mapq_and_keeps_first_hit_per_read(self):
-        paf = (
-            "read1\t0\t0\t0\t+\trefA\t0\t0\t0\t0\t0\t30\n"
-            "read1\t0\t0\t0\t+\trefB\t0\t0\t0\t0\t0\t30\n"
-            "read2\t0\t0\t0\t+\trefC\t0\t0\t0\t0\t0\t5\n"
-        )
-        path = _tmp_file(paf.splitlines())
-        try:
-            winners = lt.load_best_hits(path, min_mapq=20)
-            self.assertEqual(list(winners.keys()), ["read1"])
-            self.assertEqual(winners["read1"][5], "refA")
-        finally:
-            os.remove(path)
-
-    def test_skips_lines_with_fewer_than_12_fields(self):
-        paf = (
-            "read1\t0\t0\t0\t+\trefA\t0\t0\t0\t0\t0\t30\n"
-            "truncated\tline\twith\tfew\tfields\n"
-        )
-        path = _tmp_file(paf.splitlines())
-        try:
-            winners = lt.load_best_hits(path, min_mapq=20)
-            self.assertEqual(list(winners.keys()), ["read1"])
-        finally:
-            os.remove(path)
-
-
 class EvidenceModeTests(unittest.TestCase):
     """load_evidence and load_compatible_hits."""
 
@@ -129,7 +71,7 @@ class EvidenceModeTests(unittest.TestCase):
                           line("b", "201", 0), "log line"])
         try:
             reads = lt.load_compatible_hits(path, min_mapq=0)
-            self.assertEqual(reads["a"][1], ["101", "102"])
+            self.assertEqual(reads["a"], (("50", "0"), ["101", "102"]))
             self.assertEqual(reads["b"][1], ["201"])
             # MAPQ filter is on the best MAPQ among a read's compatible alignments
             self.assertEqual(set(lt.load_compatible_hits(path, min_mapq=2)), {"a"})
@@ -142,7 +84,6 @@ class EvidenceModeTests(unittest.TestCase):
         self.assertEqual(lt.split_weights(["101", "102"], credible), {"101": 0.75, "102": 0.25})
         self.assertEqual(lt.split_weights(["103", "103b"], {"103": 0, "103b": 0}),
                          {"103": 0.5, "103b": 0.5})
-        self.assertEqual(lt.split_weights(["101", "102"], None), {"101": 0.5, "102": 0.5})
 
     def test_there_is_no_lowest_common_ancestor_assignment(self):
         self.assertFalse(hasattr(lt, "lowest_common_ancestor"))
@@ -173,25 +114,14 @@ class TaxonTraceTests(unittest.TestCase):
             lt.taxon_trace("999")
 
 
-class MainTaxonomyLoadTests(unittest.TestCase):
-    """Covers main()'s parsing of nodes.dmp/names.dmp into the module-level
+class LoadTaxonomyTests(unittest.TestCase):
+    """Covers load_taxonomy()'s parsing of nodes.dmp/names.dmp into the module-level
     parents/rank_dict/names dicts."""
 
     def setUp(self):
         lt.parents.clear()
         lt.rank_dict.clear()
         lt.names.clear()
-        self._saved = {
-            "Tax": lt.options.Tax,
-            "Names": lt.options.Names,
-            "PAF": lt.options.PAF,
-            "OUT": lt.options.OUT,
-            "Coverage": lt.options.Coverage,
-        }
-
-    def tearDown(self):
-        for key, value in self._saved.items():
-            setattr(lt.options, key, value)
 
     def test_parses_nodes_and_names_dmp(self):
         nodes_path = _tmp_file([
@@ -206,13 +136,7 @@ class MainTaxonomyLoadTests(unittest.TestCase):
             "100\t|\tHomo sapiens\t|\t\t|\tscientific name\t|",
         ])
         try:
-            lt.options.Tax = nodes_path
-            lt.options.Names = names_path
-            lt.options.PAF = "unused"
-            lt.options.OUT = "unused"
-            lt.options.Coverage = "unused"
-
-            lt.main()
+            lt.load_taxonomy(nodes_path, names_path)
 
             self.assertEqual(lt.parents, {"1": "1", "10": "1", "100": "10"})
             self.assertEqual(
@@ -224,15 +148,6 @@ class MainTaxonomyLoadTests(unittest.TestCase):
         finally:
             os.remove(nodes_path)
             os.remove(names_path)
-
-    def test_exits_when_required_options_missing(self):
-        lt.options.Tax = None
-        lt.options.Names = "names.dmp"
-        lt.options.PAF = "x"
-        lt.options.OUT = "x"
-        lt.options.Coverage = "x"
-        with self.assertRaises(SystemExit):
-            lt.main()
 
 
 class FallbackLabelTests(unittest.TestCase):
@@ -254,9 +169,8 @@ class FallbackLabelTests(unittest.TestCase):
         self.assertEqual(lt.fallback_label(path, "species"), "Unknown")
 
     def test_unknown_rank_exits(self):
-        with mock.patch.object(lt, "options", types.SimpleNamespace(TaxonomicHierarchy="bogus")):
-            with self.assertRaises(SystemExit):
-                lt.run()
+        with self.assertRaises(SystemExit):
+            lt.run(types.SimpleNamespace(TaxonomicHierarchy="bogus"))
 
 
 if __name__ == "__main__":

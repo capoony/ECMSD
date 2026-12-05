@@ -557,7 +557,10 @@ run_mapping() {
 # headers (e.g. haplotypes added with --extend-db). They turn on --group-by-taxid auto,
 # and --max-alns must leave room for all of them plus 20 competitors, or the
 # discriminatory reads of the taxid hit the minimap2 -N limit.
-max_per_taxid=$(gzip -dc "${REFS[@]}" | grep '^>' | cut -d'|' -f1 | sort | uniq -c | awk 'm < $1 { m = $1 } END { print m + 0 }')
+# Recorded in db_info.txt by MakeRef.sh; counted here for databases built before it was.
+max_per_taxid=$(awk -F'\t' '$1 == "max_refs_per_taxid" { print $2 }' "${DB_INFO}" 2>/dev/null || true)
+[[ "${max_per_taxid}" =~ ^[0-9]+$ ]] ||
+    max_per_taxid=$(gzip -dc "${REFS[@]}" | grep '^>' | cut -d'|' -f1 | sort | uniq -c | awk 'm < $1 { m = $1 } END { print m + 0 }')
 if [[ "${group_by_taxid}" == "auto" ]]; then
     group_by_taxid="no"
     (( max_per_taxid > 1 )) && group_by_taxid="yes"

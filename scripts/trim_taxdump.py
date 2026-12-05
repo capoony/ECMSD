@@ -8,22 +8,16 @@ still resolve. FASTA headers are <taxid> or <taxid>|<accession>. Outputs are wri
 Taxids missing from the taxonomy are printed to stdout, one per line.
 """
 import argparse
-import gzip
 import os
 import sys
 
-
-def opener(path):
-    """Open plain or gzipped text; gzip is detected by content (temp names end in .tmp)."""
-    with open(path, "rb") as fh:
-        gz = fh.read(2) == b"\x1f\x8b"
-    return gzip.open(path, "rt", encoding="latin-1") if gz else open(path, encoding="latin-1")
+from common import opener
 
 
 def fasta_taxids(paths):
     ids = set()
     for p in paths:
-        with opener(p) as fh:
+        with opener(p, "rt", "latin-1") as fh:
             for line in fh:
                 if line.startswith(">"):
                     ids.add(line[1:].split()[0].split("|")[0])
@@ -47,7 +41,7 @@ def lineages(nodes_fh, taxids):
 
 
 def write_subset(src, dest, keep):
-    with opener(src) as fh, open(dest + ".tmp", "w", encoding="latin-1") as out:
+    with opener(src, "rt", "latin-1") as fh, open(dest + ".tmp", "w", encoding="latin-1") as out:
         for line in fh:
             if line.split("\t|\t")[0].strip() in keep:
                 out.write(line)
@@ -64,7 +58,7 @@ def main(argv=None):
     taxids = fasta_taxids(a.fasta)
     if not taxids:
         sys.exit("Error: no taxids found in " + ", ".join(a.fasta))
-    with opener(a.nodes) as fh:
+    with opener(a.nodes, "rt", "latin-1") as fh:
         keep, missing = lineages(fh, taxids)
     write_subset(a.nodes, a.out_nodes, keep)
     write_subset(a.names, a.out_names, keep)
