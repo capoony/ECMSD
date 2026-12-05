@@ -158,11 +158,12 @@ no_data <- length(top_taxa_names) == 0 || nrow(top_taxa) == 0
 if (no_data) {
   message("No taxa found — check input data or filtering conditions. Skipping plots.")
 } else {
-  # Facet titles carry the call status, e.g. "Drosophila_simulans (poor_fit)"
+  # Facet titles carry the call status on a second line, e.g. "Drosophila_simulans\n(poor_fit)";
+  # on one line, long names were cut off by the facet width
   facet_label <- function(x) {
     if (is.null(taxon_status)) return(x)
     st <- taxon_status$status[match(x, as.character(taxon_status[[Taxon]]))]
-    ifelse(is.na(st), x, paste0(x, " (", st, ")"))
+    ifelse(is.na(st), x, paste0(x, "\n(", st, ")"))
   }
   # Plot histogram of read lengths for top 10 taxa, bars filled by call status when known
   if (is.null(taxon_status)) {
