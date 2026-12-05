@@ -3,7 +3,8 @@
 
 Inputs: the evidence table of assess_references.py (columns call_status, call_group,
 call_reason) and the read assignment of LinkTaxonomy.py (<prefix>_Mito_summary.txt, column
-Weight). One row per call, sorted by proportion:
+Weight). One row per call, sorted by proportion (share of the reads assigned to any reference;
+fraction_of_all_reads is weighted_reads / --total-reads, NA when the total is unknown):
   confident     the reads fit this reference as expected for their own species and separate it
                 from the other credible references
   ambiguous     references that share most of their compatible reads with each other (one
@@ -24,7 +25,7 @@ import csv
 import sys
 from collections import defaultdict
 
-HEADER = ["call", "status", "proportion", "weighted_reads", "taxids", "members", "reason"]
+HEADER = ["call", "status", "proportion", "weighted_reads", "fraction_of_all_reads", "taxids", "members", "reason"]
 
 
 def load_calls(path):
@@ -115,6 +116,7 @@ def main(argv=None):
     p.add_argument("--Evidence", required=True, help="evidence table of assess_references.py")
     p.add_argument("--Summary", required=True, help="<prefix>_Mito_summary.txt of LinkTaxonomy.py")
     p.add_argument("--output", required=True, help="calls table (TSV)")
+    p.add_argument("--total-reads", type=int, help="number of input reads; adds fraction_of_all_reads (NA without it)")
     p.add_argument("--DbInfo", help="db_info.txt of the database, summarised in the header")
     a = p.parse_args(argv)
     weights, genus = load_weights(a.Summary)
@@ -125,7 +127,8 @@ def main(argv=None):
             out.write("# db: " + db_line(a.DbInfo) + "\n")
         out.write("\t".join(HEADER) + "\n")
         for r in rows:
-            out.write("\t".join(r[:2] + ["%.4f" % r[2], "%.1f" % r[3]] + r[4:]) + "\n")
+            frac = "%.6g" % (r[3] / a.total_reads) if a.total_reads else "NA"
+            out.write("\t".join(r[:2] + ["%.4f" % r[2], "%.1f" % r[3], frac] + r[4:]) + "\n")
     print(report(rows, verdict))
     print(f"Calls written to: {a.output}")
     return 0

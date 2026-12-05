@@ -50,6 +50,7 @@ ALL ARGUMENTS:
      | --max-overlap J                       Label reported references that share more than J (Jaccard) of their compatible reads as one ambiguous group (default: 0.5)
      | --min-disc-fraction F                 Label a reported reference other than the top one unresolved when its discriminatory reads are below F of its compatible reads (its presence can be neither confirmed nor ruled out); 0 disables (default: 0.05)
      | --min-aln-len N                       Minimum alignment length in bp of a read that counts as discriminatory evidence; lower it for very short reads (default: 20)
+     | --total-reads N                       Number of input reads (all files, each mate counted) for the column fraction_of_all_reads; if omitted, the input FASTQ is counted (NA with --skip-mapping)
      | --no-dedup                            Count PCR duplicates (same references, start, end and strand) as separate reads in the evidence table
      | --group-by-taxid MODE                 auto, yes or no: count all references of one taxid (FASTA headers <taxid>|<accession>, e.g. several haplotypes of a species) as one unit for evidence, credibility and assignment; auto = yes when the database has several references of a taxid (default: auto)
      | --keep-all-alignments                 Also keep every alignment (all_alignments PAF and a table with tp, AS, NM, MAPQ); large and slower
@@ -104,6 +105,7 @@ min_breadth_ratio=0.5
 max_overlap=0.5
 min_disc_fraction=0.05
 min_aln_len=20
+total_reads=""
 dedup="yes"
 group_by_taxid="auto"
 threads=10
@@ -221,6 +223,11 @@ while [[ $# -gt 0 ]]; do
         min_disc_fraction="$2"
         shift 2
         ;;
+    --total-reads)
+        need_value "$@"
+        total_reads="$2"
+        shift 2
+        ;;
     --min-aln-len)
         need_value "$@"
         min_aln_len="$2"
@@ -319,6 +326,7 @@ done
 for pair in "-q:${quality}" "-n:${top_n}" "-t:${threads}" "--seed-k:${seed_k}" "--seed-w:${seed_w}" "--max-alns:${max_alns}" "--min-chain-score:${chain_score}" "--min-disc-reads:${min_disc_reads}" "--min-aln-len:${min_aln_len}"; do
     [[ "${pair#*:}" =~ ^[0-9]+$ ]] || { echo "Error: ${pair%%:*} requires an integer, got '${pair#*:}'." >&2; exit 1; }
 done
+[[ -z "${total_reads}" || "${total_reads}" =~ ^[1-9][0-9]*$ ]] || { echo "Error: --total-reads requires a positive integer, got '${total_reads}'." >&2; exit 1; }
 case "${group_by_taxid}" in
 auto | yes | no) ;;
 *)
@@ -691,11 +699,22 @@ if [[ ! -f "${summary_file}" ]]; then
     exit 1
 fi
 
+# Total input reads for fraction_of_all_reads: given, else counted (unaligned reads are not in the PAF, so no count with --skip-mapping)
+if [[ -z "${total_reads}" && "${skip_mapping}" != "yes" ]]; then
+    echo "Counting input reads..."
+    total_reads=0
+    for f in "${reads_in[@]}"; do
+        n=$(gzip -dcf "${f}" | wc -l) # shortcut: assumes 4 lines per FASTQ record
+        total_reads=$((total_reads + n / 4))
+    done
+fi
+
 # One row per call with a status (confident, ambiguous, unresolved, poor_fit, low_evidence).
 python3 "${SCRIPT_DIR}/call_species.py" \
     --Evidence "${EVIDENCE_OUT}" \
     --Summary "${output_base}.txt" \
     --output "${output_base%_summary}_calls.txt" \
+    $([[ -n "${total_reads}" ]] && echo --total-reads "${total_reads}") \
     $([[ -f "${DB_INFO}" ]] && echo --DbInfo "${DB_INFO}")
 
 if [[ $(wc -l <"${summary_file}") -le 1 ]]; then
@@ -703,7 +722,7 @@ if [[ $(wc -l <"${summary_file}") -le 1 ]]; then
 fi
 
 echo "Plotting results..."
-Rscript "${SCRIPT_DIR}/process_files.R" "${Output}" "${taxonomic_hierarchy}" "${prefix}"
+Rscript "${SCRIPT_DIR}/process_files.R" "${Output}" "${taxonomic_hierarchy}" "${prefix}" "${total_reads}"
 
 ###############################################################################
 #                        PAF Alignment Coverage Plots                         #

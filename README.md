@@ -289,6 +289,7 @@ Only `confident` rows of `Mito_calls.txt` are species calls. The limits below we
 - `-f, --fwd`: Path to the forward or single-end FASTQ file (required unless `--merged` is used)
 - `-m, --merged`: Path to a merged FASTQ file (required unless `--fwd` is used; cannot be combined with `--fwd`/`--rev`)
 - `-o, --out`: Path to the output folder
+- `--total-reads N` (optional): number of input reads, all files, each mate counted, for `fraction_of_all_reads`. If omitted, the input FASTQ is counted (minutes for hundreds of millions of reads); with `--skip-mapping` the column is `NA` unless given
 - `-d, --db-folder`: Path to the database folder (must be created first with `--create-db`)
 
 #### Required Arguments for Database Creation
@@ -385,7 +386,7 @@ output_directory/
 
 ### Output File Descriptions
 
-- **Mito_calls.txt**: the main result. The first line gives the verdict for the sample (`# sample: all calls confident`, `some calls are not confident, see status`, or that the reads fit no reference well and come from an unsampled species or haplotype of one genus); the second line gives the database version. Then one row per call: `call`, `status`, `proportion`, `weighted_reads`, `taxids`, `members` and `reason`. **Only `confident` rows are species calls.** The status is:
+- **Mito_calls.txt**: the main result. The first line gives the verdict for the sample (`# sample: all calls confident`, `some calls are not confident, see status`, or that the reads fit no reference well and come from an unsampled species or haplotype of one genus); the second line gives the database version. Then one row per call: `call`, `status`, `proportion` (share of the reads assigned to any reference, not of the sample), `weighted_reads`, `fraction_of_all_reads` (`weighted_reads` / all input reads, `NA` if unknown), `taxids`, `members` and `reason`. **Only `confident` rows are species calls.** The status is:
 
   - `confident`: the reads fit this reference as well as reads fit their own species, and they separate it from the other reported references;
   - `ambiguous`: references that share most of their reads (one row per group, e.g. `Drosophila group: D. mauritiana / D. simulans`); the reads cannot tell which of them is present;

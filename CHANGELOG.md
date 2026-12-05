@@ -6,6 +6,7 @@
 
 ### Added
 
+- **`scripts/call_species.py`**, **`scripts/process_files.R`**, **`ECMSD.sh`**: new column `fraction_of_all_reads` (`weighted_reads` / input reads) in `Mito_calls.txt` and `Mito_summary_<taxon>_proportions.txt`, and option `--total-reads N`; without it the input FASTQ is counted, with `--skip-mapping` the column is `NA`. `proportion` is unchanged: it is the share of mito-assigned reads, not of the sample
 - **`scripts/assess_references.py`**, **`ECMSD.sh`**: new status `unresolved` and option `--min-disc-fraction` (default 0.05, 0 disables): a credible reference other than the top one whose discriminatory reads are below this fraction of its compatible reads has a presence that can be neither confirmed nor ruled out; it is not `poor_fit`
 - **`ECMSD.sh`**, **`shell/MakeRef.sh`**: `--extend-db --accessions FILE` or `--extend-db --fasta FASTA` adds mitogenomes (e.g. haplotypes missing from RefSeq) to an existing database as `extra_refs.fna.gz`, logged in `extensions.log`. Accessions are fetched with their taxids from NCBI E-utilities; records are checked against the stored taxonomy (`scripts/extend_refs.py`: unknown taxids rejected, merged taxids replaced, duplicates skipped, short and `NC_` records warned) and masked with bbmask. The analysis maps against RefSeq plus the extra references, streamed to minimap2 as one target
 - **`ECMSD.sh`**: with several references of one taxid in the database, `--max-alns` is set to 20 plus the largest number of references per taxid unless given

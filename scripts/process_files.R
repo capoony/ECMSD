@@ -8,12 +8,15 @@ suppressPackageStartupMessages({
 # Parse arguments
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2) {
-  stop("Usage: Rscript process_files.R <OutputDir> <TaxonColumn> [<Prefix>]")
+  stop("Usage: Rscript process_files.R <OutputDir> <TaxonColumn> [<Prefix>] [<TotalReads>]")
 }
 
 Output <- args[1]
 Taxon <- args[2]
 Prefix <- if (length(args) >= 3 && nchar(args[3]) > 0) paste0(args[3], "_") else ""
+
+# Total input reads (optional); NA when unknown
+TotalInput <- if (length(args) >= 4 && grepl("^[0-9]+$", args[4])) as.numeric(args[4]) else NA_real_
 
 # Create output directory if it doesn't exist
 if (!dir.exists(file.path(Output, "mapping"))) {
@@ -192,7 +195,8 @@ print("Calculating proportions per taxon...")
 data_sub2 <- data_sub %>%
   group_by(!!sym(Taxon)) %>%
   summarise(TotalReads = sum(TotalReads), .groups = "drop") %>%
-  mutate(Proportion = TotalReads / sum(TotalReads)) %>%
+  mutate(Proportion = TotalReads / sum(TotalReads),
+         FractionOfAllReads = TotalReads / TotalInput) %>%
   arrange(desc(TotalReads)) %>%
   mutate(!!Taxon := factor(!!sym(Taxon), levels = !!sym(Taxon)))
 

@@ -32,6 +32,20 @@ class CallSpeciesTests(unittest.TestCase):
         rows, _ = cs.make_calls(calls, {"1": 30, "3": 50}, {"1": "Drosophila", "3": "Drosophila"})
         self.assertEqual(rows[0][1], "ambiguous")
 
+    def test_fraction_of_all_reads_column(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        ev, sm = d + "/ev.txt", d + "/sum.txt"
+        open(ev, "w").write("reference\tcredible\ttaxon_name\tcall_status\tcall_group\tcall_reason\n"
+                            "7\tyes\tA_b\tconfident\t-\t-\n")
+        open(sm, "w").write("TaxID\tgenus\tWeight\n7\tA\t1\n" * 1 + "7\tA\t1\n")
+        for extra, want in (([], "NA"), (["--total-reads", "1000"], "0.002")):
+            out = d + "/calls.txt"
+            cs.main(["--Evidence", ev, "--Summary", sm, "--output", out] + extra)
+            lines = [l for l in open(out) if not l.startswith("#")]
+            row = dict(zip(lines[0].split("\t"), lines[1].split("\t")))
+            self.assertEqual(row["fraction_of_all_reads"], want)
+
 
 if __name__ == "__main__":
     unittest.main()
