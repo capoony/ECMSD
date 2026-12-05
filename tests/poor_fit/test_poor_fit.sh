@@ -9,8 +9,8 @@
 
 set -euo pipefail
 
-WD="<path_to_your_working_directory>"
-DB="<path_to_your_db_folder>"
+WD="${WD:-<path_to_your_working_directory>}"
+DB="${DB:-<path_to_your_db_folder>}"
 
 if [ "$WD" = "<path_to_your_working_directory>" ] || [ "$DB" = "<path_to_your_db_folder>" ]; then
     echo "Error: Please set the WD and DB variables."
@@ -20,7 +20,7 @@ fi
 OUT="${WD}/TestOutput_poor_fit"
 
 ECMSD \
-    --fwd "${WD}/TestData/merged_poor_fit.fastq.gz" \
+    --fwd "${WD}/tests/poor_fit/merged_poor_fit.fastq.gz" \
     --out "${OUT}" \
     --db-folder "${DB}" \
     --threads 20 \

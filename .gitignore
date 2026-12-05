@@ -8,3 +8,4 @@ scripts/logs/
 shell/ECMSD_old.sh
 .DS_Store
 __pycache__/
+TestOutput*/

@@ -71,7 +71,7 @@
 - **`ECMSD.sh`**: option values (`-x`, `-u`, `-q`, `-n`, `-t`) and missing option values are checked before mapping instead of failing after hours of compute
 - **`scripts/LinkTaxonomy.py`**: an unknown `--TaxonomicHierarchy` rank now exits with an error instead of falling back to species
 - **`scripts/coverage.py`**: reads with the same name (paired mates) on one reference were deduplicated to one, undercounting breadth; the dedupe key now includes start and end
-- **`TestData/shell.sh`**: replaced the removed `--binsize` and `--RMUS-threshold` options with `--cov-threshold 10 --top-n 25`
+- **`tests/full/shell.sh`**: replaced the removed `--binsize` and `--RMUS-threshold` options with `--cov-threshold 10 --top-n 25`
 - **`shell/MakeRef.sh`**: the taxdump is extracted into `NCBI_taxdump.tmp/` and moved into place, so a killed extraction no longer leaves a truncated `names.dmp`
 - **`.github/workflows/auto-tag.yml`**: commit author name, email and tag are passed through `env:` instead of being interpolated into shell commands
 - **`ECMSD.sh`**: the "no references passed" warning said plots were skipped although both R scripts still run; it now says plots will be empty
@@ -102,7 +102,7 @@
 ### Added
 
 - **`scripts/tests/`**: unit tests for `LinkTaxonomy.py` and `renameFASTA_taxid.py` (stdlib `unittest`, no new dependency). Covers PAF alignment-score parsing, coverage-threshold filtering, mapping-quality filtering, taxonomy-path tracing, the taxonomic rank walk-up fallback, and FASTA header rename/dedup-by-taxid
-- **`TestData/test_no_hits_above_threshold.sh`**: regression script for the zero-references-pass-threshold fix below. Runs the pipeline with an unreachable `--cov-threshold` and asserts a clean exit plus header-only summary tables
+- **`tests/no_hits_above_threshold/test_no_hits_above_threshold.sh`**: regression script for the zero-references-pass-threshold fix below. Runs the pipeline with an unreachable `--cov-threshold` and asserts a clean exit plus header-only summary tables
 
 ### Changed
 

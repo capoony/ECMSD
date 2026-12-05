@@ -3,14 +3,14 @@
 #
 # This dataset is used to test the ECMSD pipeline. It contains a small set of
 # reads from hDNA sequencing data of unknown origin. The reads are in FASTQ format
-# and are stored in the TestData directory. The dataset is used to test the pipeline
+# and are stored in the tests/full directory. The dataset is used to test the pipeline
 # and to ensure that it works correctly. The dataset is not intended for production use.
 
 # Install ECMSD via conda (conda install -c bioconda ecmsd) or by running install.sh
 
-# Set the working directory (parent folder containing TestData/)
+# Set the working directory (the ECMSD repository folder)
 WD="<path_to_your_working_directory>"
-WD=/media/inter/pipelines/ECMSD/TestData
+WD=/media/inter/pipelines/ECMSD
 # Set the path to the database folder (must be created first with --create-db)
 DB="<path_to_your_db_folder>"
 
@@ -31,7 +31,7 @@ ECMSD \
 
 # Step 2: Run the ECMSD pipeline with test data
 ECMSD \
-    --fwd "${WD}/TestData/merged.fastq.gz" \
+    --fwd "${WD}/tests/full/merged.fastq.gz" \
     --out "${WD}/TestOutput" \
     --db-folder "${DB}" \
     --threads 20 \

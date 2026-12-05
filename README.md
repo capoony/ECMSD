@@ -186,11 +186,11 @@ ECMSD includes a test dataset to verify the installation and demonstrate pipelin
 
 ### Test Dataset Details
 
-- **File**: `TestData/merged.fastq.gz` (~37 MB)
+- **File**: `tests/full/merged.fastq.gz` (~37 MB)
 - **Content**: Merged FASTQ reads from hDNA sequencing
 - **Purpose**: Pipeline validation and demonstration
 - **Origin**: Unknown sample (for testing purposes only)
-- **Poor-fit sample**: `TestData/merged_poor_fit.fastq.gz` (~7 MB) holds the first 200,000 reads of `merged.fastq.gz` with 6% of the bases substituted (`TestData/make_poor_fit.py`, seeded). Its reads fit every reference poorly, so `TestData/test_poor_fit.sh` expects `poor_fit` calls and no `confident` call.
+- **Poor-fit sample**: `tests/poor_fit/merged_poor_fit.fastq.gz` (~7 MB) holds the first 200,000 reads of `merged.fastq.gz` with 6% of the bases substituted (`tests/poor_fit/make_poor_fit.py`, seeded). Its reads fit every reference poorly, so `tests/poor_fit/test_poor_fit.sh` expects `poor_fit` calls and no `confident` call.
 
 ### Running the Test
 
@@ -202,7 +202,7 @@ cd /path/to/ECMSD
 ECMSD --create-db --db-folder /path/to/db_folder
 
 # Step 2: run the pipeline on the test data
-ECMSD --fwd /path/to/TestData/merged.fastq.gz \
+ECMSD --fwd /path/to/tests/full/merged.fastq.gz \
       --out TestOutput \
       --db-folder /path/to/db_folder \
       --threads 20 \

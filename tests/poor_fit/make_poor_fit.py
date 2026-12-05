@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make TestData/merged_poor_fit.fastq.gz from merged.fastq.gz.
+"""Make tests/poor_fit/merged_poor_fit.fastq.gz from merged.fastq.gz.
 
 Takes the first N reads and substitutes RATE of the bases (seeded), so the reads
 fit their true reference poorly, like a haplotype missing from the database.

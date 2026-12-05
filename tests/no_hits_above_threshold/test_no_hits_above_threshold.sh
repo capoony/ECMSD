@@ -11,11 +11,11 @@
 
 set -euo pipefail
 
-# Set the working directory (parent folder containing TestData/)
-WD="<path_to_your_working_directory>"
+# Set the working directory (the ECMSD repository folder)
+WD="${WD:-<path_to_your_working_directory>}"
 
 # Set the path to the database folder (must be created first with --create-db)
-DB="<path_to_your_db_folder>"
+DB="${DB:-<path_to_your_db_folder>}"
 
 if [ -z "$WD" ] || [ "$WD" = "<path_to_your_working_directory>" ]; then
     echo "Error: Please set the WD variable to your working directory."
@@ -30,7 +30,7 @@ fi
 OUT="${WD}/TestOutput_no_hits"
 
 ECMSD \
-    --fwd "${WD}/TestData/merged.fastq.gz" \
+    --fwd "${WD}/tests/full/merged.fastq.gz" \
     --out "${OUT}" \
     --db-folder "${DB}" \
     --threads 20 \
