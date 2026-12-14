@@ -114,6 +114,29 @@ class MakeRefTests(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("Database is current", r.stdout)
 
+    def stale_stage(self, release):
+        """Leftovers of an interrupted update: a one-record download of an older release."""
+        stage = os.path.join(self.db, "update.new")
+        os.mkdir(stage)
+        with gzip.open(os.path.join(stage, "mitochondrion_refseq.fa.gz"), "wt") as fh:
+            fh.write(">NC_000001.1 Gen alpha mitochondrion\n" + "ACGT" * 50 + "\n")
+        write(os.path.join(stage, "refseq_release.txt"), release + "\n")
+
+    def test_update_discards_a_stale_stage_of_an_older_release(self):
+        self.assertEqual(self.makeref("build").returncode, 0)
+        self.stale_stage("100")
+        r = self.makeref("update", STUB_RELEASE="101")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.info()["refseq_release"], "101")
+        self.assertEqual(self.fasta_headers(), [">7", ">9"])
+
+    def test_force_rebuild_downloads_again_despite_a_stage(self):
+        self.assertEqual(self.makeref("build").returncode, 0)
+        self.stale_stage("100")
+        r = self.makeref("rebuild")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.fasta_headers(), [">7", ">9"])
+
     def test_force_rebuild_of_a_complete_database(self):
         self.assertEqual(self.makeref("build").returncode, 0)
         r = self.makeref("rebuild")

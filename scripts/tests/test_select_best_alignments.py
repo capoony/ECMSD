@@ -37,39 +37,40 @@ class SelectBestTests(unittest.TestCase):
 
     def test_highest_AS_wins_even_if_secondary_and_mapq_zero(self):
         out, st = run([aln("r", "A", 0, 50, 0, "P", AS=80, NM=2),
-                       aln("r", "B", 0, 50, 0, "S", AS=100, NM=0)], one_per_read=True)
+                       aln("r", "B", 0, 50, 0, "S", AS=100, NM=0)])
         self.assertEqual([o[5] for o in out], ["B"])
         self.assertEqual(st["best_secondary"], 1)
 
     def test_mapq_is_not_used_for_ranking(self):
-        out, _ = run([aln("r", "A", 0, 50, 60, "P", AS=70), aln("r", "B", 0, 50, 0, "S", AS=90)], one_per_read=True)
+        out, _ = run([aln("r", "A", 0, 50, 60, "P", AS=70), aln("r", "B", 0, 50, 0, "S", AS=90)])
         self.assertEqual(out[0][5], "B")
 
-    def test_AS_tie_prefers_primary_then_lower_NM(self):
-        out, st = run([aln("r", "B", 0, 50, 0, "S", AS=90, NM=0), aln("r", "A", 0, 50, 0, "P", AS=90, NM=1)], one_per_read=True)
-        self.assertEqual(out[0][5], "A")
+    def test_AS_tie_on_one_reference_keeps_primary_then_lower_NM(self):
+        out, st = run([aln("r", "A", 100, 150, 0, "S", AS=90, NM=0), aln("r", "A", 0, 50, 0, "P", AS=90, NM=1),
+                       aln("r", "B", 0, 50, 0, "S", AS=90, NM=1)])
+        self.assertEqual([(o[5], o[7]) for o in out], [("A", "0"), ("B", "0")])
         self.assertEqual(st["reads_AS_tie"], 1)
-        out, _ = run([aln("r", "B", 0, 50, 0, "S", AS=90, NM=3), aln("r", "C", 0, 50, 0, "S", AS=90, NM=1)], one_per_read=True)
-        self.assertEqual(out[0][5], "C")
+        out, _ = run([aln("r", "A", 100, 150, 0, "S", AS=90, NM=3), aln("r", "A", 0, 50, 0, "S", AS=90, NM=1)])
+        self.assertEqual([o[7] for o in out], ["0"])
 
-    def test_full_tie_keeps_first_reported(self):
-        out, _ = run([aln("r", "A", 0, 50, AS=90, NM=1), aln("r", "B", 0, 50, 0, "P", AS=90, NM=1)], one_per_read=True)
-        self.assertEqual(out[0][5], "A")
+    def test_full_tie_on_one_reference_keeps_first_reported(self):
+        out, _ = run([aln("r", "A", 100, 150, AS=90, NM=1), aln("r", "A", 0, 50, 0, "P", AS=90, NM=1)])
+        self.assertEqual([o[7] for o in out], ["100"])
 
     def test_one_row_per_read_and_mates_are_separate_reads(self):
         out, st = run([aln("p/1", "A", 0, 50, AS=100), aln("p/1", "B", 0, 50, tp="S", AS=50),
-                       aln("p/2", "A", 60, 110, AS=100)], one_per_read=True)
+                       aln("p/2", "A", 60, 110, AS=100)])
         self.assertEqual([o[0] for o in out], ["p/1", "p/2"])
         self.assertEqual(st["reads"], 2)
 
     def test_missing_AS_ranks_below_present_AS(self):
-        out, st = run([aln("r", "A", 0, 50, 60, "P"), aln("r", "B", 0, 50, 0, "S", AS=10)], one_per_read=True)
+        out, st = run([aln("r", "A", 0, 50, 60, "P"), aln("r", "B", 0, 50, 0, "S", AS=10)])
         self.assertEqual(out[0][5], "B")
         self.assertEqual(st["missing_AS"], 1)
 
     def test_read_without_any_AS_falls_back_to_primary(self):
         out, st = run([aln("r", "B", 0, 50, tp="S"), aln("r", "A", 0, 50, tp="P"),
-                       aln("q", "C", 0, 50, AS=40)], one_per_read=True)
+                       aln("q", "C", 0, 50, AS=40)])
         self.assertEqual(out[0][5], "A")
         self.assertEqual(st["reads_no_AS"], 1)
 
@@ -135,28 +136,7 @@ class SelectBestTests(unittest.TestCase):
         out, _ = run([line])
         self.assertEqual(out[0][:len(line.rstrip("\n").split("\t"))], line.rstrip("\n").split("\t"))
 
-    # ---- quality filters ----
-
-    def test_min_aln_len_drops_short_best_alignment(self):
-        out, st = run([aln("short", "A", 0, 20, AS=40), aln("long", "A", 0, 50, AS=100)], min_aln_len=30)
-        self.assertEqual([o[0] for o in out], ["long"])
-        self.assertEqual(st["reads_short"], 1)
-
-    def test_min_aln_frac_uses_query_span(self):
-        # aln() gives a 50 bp read; query span is 50 here, so build a read with a short span
-        f = ["r", 100, 0, 30, "+", "A", 1000, 0, 30, 30, 30, 0, "NM:i:0", "AS:i:60", "tp:A:P"]
-        out, st = run(["\t".join(map(str, f)) + "\n"], min_aln_frac=0.5)
-        self.assertEqual(out, [])
-        self.assertEqual(st["reads_low_fraction"], 1)
-        out, _ = run(["\t".join(map(str, f)) + "\n"], min_aln_frac=0.3)
-        self.assertEqual(len(out), 1)
-
-    def test_min_identity_uses_NM_over_length(self):
-        out, st = run([aln("r", "A", 0, 50, AS=60, NM=10)], min_identity=0.9)
-        self.assertEqual(out, [])
-        self.assertEqual(st["reads_low_identity"], 1)
-        out, _ = run([aln("r", "A", 0, 50, AS=60, NM=5)], min_identity=0.9)
-        self.assertEqual(len(out), 1)
+    # ---- MAPQ filter ----
 
     def test_min_mapq_applies_to_best_mapq_among_compatible(self):
         out, st = run([aln("r", "A", 0, 50, 0, AS=100), aln("r", "B", 0, 50, 3, "S", AS=100)], min_mapq=5)
@@ -166,7 +146,7 @@ class SelectBestTests(unittest.TestCase):
         self.assertEqual(len(out), 2)
 
     def test_dropped_reads_are_flagged_zero_in_table(self):
-        _, _, tbl = run([aln("r", "A", 0, 20, AS=40)], table=True, min_aln_len=30)
+        _, _, tbl = run([aln("r", "A", 0, 20, 0, AS=40)], table=True, min_mapq=5)
         hdr = tbl[0]
         self.assertEqual(tbl[1][hdr.index("best")], "0")
 

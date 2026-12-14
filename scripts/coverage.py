@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Per-reference coverage statistics from a (gzipped) PAF file."""
+"""Per-reference coverage statistics from the PAF of select_best_alignments.py (one line per read
+and reference; MAPQ was already filtered there)."""
 import math
 import sys
 from collections import defaultdict
@@ -7,27 +8,18 @@ from collections import defaultdict
 from common import opener
 
 
-def coverage(paf_file, out_file, min_mapq):
+def coverage(paf_file, out_file):
     diff_arrays = defaultdict(lambda: defaultdict(int))
     ref_lengths = {}
-    # Dedupe on the full interval, not just (read, ref): mates share a read name
-    # but are distinct alignments and must both count towards breadth.
-    seen = set()
 
     with opener(paf_file) as fh:
         for line in fh:
             parts = line.strip().split("\t")
             if len(parts) < 12:
                 continue
-            read_name, ref_name = parts[0], parts[5]
+            ref_name = parts[5]
             ref_len, ref_start, ref_end = int(parts[6]), int(parts[7]), int(parts[8])
             ref_lengths[ref_name] = ref_len
-            if int(parts[11]) < min_mapq:
-                continue
-            key = hash((read_name, ref_name, ref_start, ref_end))  # shortcut: hash keeps memory flat, a collision is about 1 in 10^6 at 10 M reads
-            if key in seen:
-                continue
-            seen.add(key)
             diff_arrays[ref_name][ref_start] += 1
             diff_arrays[ref_name][ref_end] -= 1
 
@@ -50,7 +42,7 @@ def coverage(paf_file, out_file, min_mapq):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 4:
-        sys.exit("Usage: coverage.py <PAF[.gz]> <OUT> <MIN_MAPQ>")
-    coverage(sys.argv[1], sys.argv[2], int(sys.argv[3]))
+    if len(sys.argv) != 3:
+        sys.exit("Usage: coverage.py <PAF[.gz]> <OUT>")
+    coverage(sys.argv[1], sys.argv[2])
     print(f"Coverage statistics written to: {sys.argv[2]}")

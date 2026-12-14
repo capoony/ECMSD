@@ -16,6 +16,22 @@ def opener(path, mode="rt", encoding=None):
     return gzip.open(path, mode, encoding=encoding) if gz else open(path, mode, encoding=encoding)
 
 
+def iter_reads(fh):
+    """Yield the PAF fields of all lines of one read; they are adjacent in the file."""
+    name, group = None, []
+    for line in fh:
+        f = line.rstrip("\r\n").split("\t")
+        if len(f) < 12:
+            continue  # stray log text or blank line
+        if f[0] != name:
+            if group:
+                yield group
+            name, group = f[0], []
+        group.append(f)
+    if group:
+        yield group
+
+
 def ref_taxid(ref):
     """Taxid of a reference named "<taxid>" or "<taxid>|<accession>"."""
     return ref.split("|", 1)[0]

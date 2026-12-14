@@ -10,7 +10,6 @@
 
 # Set the working directory (the ECMSD repository folder)
 WD="<path_to_your_working_directory>"
-WD=/media/inter/pipelines/ECMSD
 # Set the path to the database folder (must be created first with --create-db)
 DB="<path_to_your_db_folder>"
 

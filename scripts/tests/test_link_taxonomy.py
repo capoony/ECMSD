@@ -46,7 +46,7 @@ class LoadCoverageTests(unittest.TestCase):
 
 
 class EvidenceModeTests(unittest.TestCase):
-    """load_evidence and load_compatible_hits."""
+    """load_evidence and compatible_hits."""
 
     def test_load_evidence_returns_only_credible_references_with_their_read_counts(self):
         path = _tmp_file(["reference\ttaxon_name\tdiscriminatory_reads\tcredible\treason",
@@ -65,16 +65,14 @@ class EvidenceModeTests(unittest.TestCase):
         finally:
             os.remove(path)
 
-    def test_load_compatible_hits_groups_references_per_read(self):
+    def test_compatible_hits_streams_one_read_at_a_time(self):
         line = lambda r, ref, mq: "\t".join([r, "50", "0", "50", "+", ref, "1000", "0", "50", "50", "50", str(mq)])
         path = _tmp_file([line("a", "101", 0), line("a", "102", 3), line("a", "101", 0),
                           line("b", "201", 0), "log line"])
         try:
-            reads = lt.load_compatible_hits(path, min_mapq=0)
-            self.assertEqual(reads["a"], (("50", "0"), ["101", "102"]))
-            self.assertEqual(reads["b"][1], ["201"])
-            # MAPQ filter is on the best MAPQ among a read's compatible alignments
-            self.assertEqual(set(lt.load_compatible_hits(path, min_mapq=2)), {"a"})
+            hits = lt.compatible_hits(path)
+            self.assertFalse(isinstance(hits, (dict, list)))  # streamed: memory does not grow with the reads
+            self.assertEqual(list(hits), [("a", ("50", "0"), ["101", "102"]), ("b", ("50", "0"), ["201"])])
         finally:
             os.remove(path)
 

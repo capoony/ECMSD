@@ -105,6 +105,9 @@ class CallReportTests(unittest.TestCase):
                       "n_extra_references\t0\nextended\tnever\n")
             self.assertEqual(cs.db_line(p), "RefSeq release 238, downloaded 2026-11-19, built 2026-11-20, taxonomy 2026-11-20")
             write(p, "refseq_release\t238\nn_extra_references\t27\nextended\t2026-11-21\n")
+            # extra_refs.fna.gz was deleted to undo the extensions: db_info.txt is stale
+            self.assertNotIn("extra references", cs.db_line(p))
+            write(os.path.join(d, "extra_refs.fna.gz"), "")
             self.assertIn("27 extra references (extended 2026-11-21)", cs.db_line(p))
 
     def test_report_warns_when_a_call_is_not_confident(self):

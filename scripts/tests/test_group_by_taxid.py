@@ -10,7 +10,6 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import assess_references as ar
 import LinkTaxonomy as lt
-import renameFASTA_taxid as rft
 import select_best_alignments as sba
 
 
@@ -111,7 +110,7 @@ class LinkTaxonomyGroupingTests(unittest.TestCase):
                  ("7\t30\tyes\n9\t10\tyes\n" if group else "7|a\t0\tyes\n7|b\t0\tyes\n9\t10\tyes\n"))
         lt.taxon_trace.cache_clear()
         lt.run(types.SimpleNamespace(
-            Nodes=nodes, Names=names, PAF=p, Coverage=cov, Evidence=ev, CovThreshold=50, MapQuality=0,
+            Nodes=nodes, Names=names, PAF=p, Coverage=cov, Evidence=ev, CovThreshold=50,
             TaxonomicHierarchy="species", output=os.path.join(d, "out"), GroupByTaxid=group))
         with open(os.path.join(d, "out.txt")) as fh:
             rows = [l.rstrip("\n").split("\t") for l in fh][1:]
@@ -136,19 +135,6 @@ class LinkTaxonomyGroupingTests(unittest.TestCase):
         # 7|b fails the coverage threshold: its 10 unique reads are unassigned
         self.assertEqual(sum(1 for r in rows if r[0].startswith("v")), 0)
         self.assertIn("7|a", {r[0] for r in summary})
-
-
-class RenameAllPerTaxidTests(unittest.TestCase):
-
-    def test_keeps_every_sequence_with_unique_names(self):
-        src = ">a1 x\nAC\n>a2 y\nGT\n>b1\nTT\n>z\nCC\n"
-        tx = {"a1": "7", "a2": "7", "b1": "9"}
-        out = io.StringIO()
-        rft.rename_fasta(io.StringIO(src), out, tx, all_per_taxid=True)
-        self.assertEqual(out.getvalue(), ">7|a1\nAC\n>7|a2\nGT\n>9|b1\nTT\n")
-        out = io.StringIO()
-        rft.rename_fasta(io.StringIO(src), out, tx)
-        self.assertEqual(out.getvalue(), ">7\nAC\n>9\nTT\n")
 
 
 if __name__ == "__main__":

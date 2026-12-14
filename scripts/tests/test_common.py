@@ -45,6 +45,12 @@ class OpenerTests(unittest.TestCase):
         open(p, "w").write("10\t|\tAnimalia\t|\t\t|\tscientific name\t|\n10\t|\tMetazoa\t|\t\t|\tsynonym\t|\n")
         self.assertEqual(common.load_names(p), {"10": "Animalia"})
 
+    def test_iter_reads_groups_adjacent_lines_of_a_read_and_skips_log_text(self):
+        row = lambda r, ref: "\t".join([r, "50", "0", "50", "+", ref, "100", "0", "50", "50", "50", "0"]) + "\n"
+        lines = [row("a/1", "7"), row("a/1", "9"), "[M::main] log\n", row("a/2", "7"), row("b", "9")]
+        self.assertEqual([[f[0] + ":" + f[5] for f in g] for g in common.iter_reads(lines)],
+                         [["a/1:7", "a/1:9"], ["a/2:7"], ["b:9"]])
+
 
 if __name__ == "__main__":
     unittest.main()

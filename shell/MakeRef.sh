@@ -431,6 +431,12 @@ update_database() {
     echo "Updating the database: RefSeq release ${current:-unknown} -> ${latest:-unknown}"
     extended=$(info_get extended)
 
+    # Resume an interrupted update only for the same release; --force-rebuild always downloads again
+    if [ -d "${STAGE_DIR}" ] && { [ "${1:-}" = force ] ||
+        [ "$(cat "${STAGE_DIR}/refseq_release.txt" 2>/dev/null)" != "${latest}" ]; }; then
+        echo "Discarding the staging folder of an earlier, unfinished update... "
+        rm -rf "${STAGE_DIR}"
+    fi
     mkdir -p "${STAGE_DIR}"
     cd "${STAGE_DIR}"
     prepare_refseq

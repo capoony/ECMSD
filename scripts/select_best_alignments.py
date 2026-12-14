@@ -24,16 +24,12 @@ appended to each written line:
   na:i:A   number of alignments minimap2 reported for the read (all references). When
            this reaches the -N limit the list of competitors is truncated, so a unique
            best alignment is only provisional
-With --one-per-read only the single best alignment is written, without the tags.
-
 All alignments of a read must be adjacent in the input, which is how minimap2 writes
 them. Input and output may be '-' (stdin / stdout), so minimap2 can be piped in
 directly and the (very large) all-alignments PAF never has to be stored.
 
-Optional read filters, judged on the best alignment of the read, remove reads that
-have no credible alignment, such as short chance matches: --min-mapq (highest MAPQ
-of the compatible alignments), --min-aln-len, --min-aln-frac (aligned fraction of
-the read) and --min-identity (1 - NM / alignment length).
+--min-mapq drops reads whose compatible alignments all have a lower MAPQ. Read quality
+(length, aligned fraction, identity) is judged later, by assess_references.py.
 
 Tags: tp, AS and NM are required for a reliable choice. Alignments missing AS are
 ranked below all alignments that have it, a read without any AS falls back to its
@@ -82,16 +78,13 @@ def rank_key(tp, AS, NM):
             NM if NM is not None else INF)
 
 
-def select_best(paf_in, paf_out, table_out=None, one_per_read=False, min_mapq=0,
-                min_aln_len=0, min_aln_frac=0.0, min_identity=0.0):
+def select_best(paf_in, paf_out, table_out=None, min_mapq=0):
     stats = dict(lines=0, reads=0, with_AS=0, missing_AS=0, missing_NM=0, missing_tp=0,
                  reads_no_AS=0, reads_multi=0, reads_AS_tie=0, best_secondary=0, bad_lines=0,
-                 reads_out=0, lines_out=0, reads_low_mapq=0, reads_short=0,
-                 reads_low_fraction=0, reads_low_identity=0)
+                 reads_out=0, lines_out=0, reads_low_mapq=0)
     tbl = opener(table_out, "wt") if table_out else None
     if tbl:
         tbl.write(TABLE_HEADER)
-    check_quality = bool(min_aln_len or min_aln_frac or min_identity)
 
     # State of the read being read. by_ref maps each reference to its best alignment
     # [rank_key, line, tp, AS, NM, index, mapq, taxid]; the whole group is only kept for the table.
@@ -126,39 +119,19 @@ def select_best(paf_in, paf_out, table_out=None, one_per_read=False, min_mapq=0,
         if best[2] == "S":
             stats["best_secondary"] += 1
 
-        keep = True
-        if max(e[6] for e in compat) < min_mapq:
+        keep = max(e[6] for e in compat) >= min_mapq
+        if not keep:
             stats["reads_low_mapq"] += 1
-            keep = False
-        elif check_quality:
-            f = best[1].split("\t", 12)
-            alen, qlen = int(f[10]), int(f[1])
-            frac = (int(f[3]) - int(f[2])) / qlen if qlen > 0 else 0.0
-            ident = None if best[4] is None or alen <= 0 else 1.0 - best[4] / alen
-            if alen < min_aln_len:
-                stats["reads_short"] += 1
-                keep = False
-            elif frac < min_aln_frac:
-                stats["reads_low_fraction"] += 1
-                keep = False
-            elif ident is not None and ident < min_identity:
-                stats["reads_low_identity"] += 1
-                keep = False
-
-        written = {best[5]} if one_per_read else {e[5] for e in compat}
+        written = {e[5] for e in compat}
         if keep:
             stats["reads_out"] += 1
-            if one_per_read:
-                out.write(best[1])
-                stats["lines_out"] += 1
-            else:
-                tags = ("\tnc:i:%d" % len(compat) + ("" if margin is None else "\tdm:i:%d" % margin)
-                        + ("" if margin_taxid == margin else
-                           "\tdt:i:%d" % (-1 if margin_taxid is None else margin_taxid))
-                        + "\tna:i:%d" % n)
-                for e in compat:
-                    out.write(e[1][:-1] + tags + "\n")
-                stats["lines_out"] += len(compat)
+            tags = ("\tnc:i:%d" % len(compat) + ("" if margin is None else "\tdm:i:%d" % margin)
+                    + ("" if margin_taxid == margin else
+                       "\tdt:i:%d" % (-1 if margin_taxid is None else margin_taxid))
+                    + "\tna:i:%d" % n)
+            for e in compat:
+                out.write(e[1][:-1] + tags + "\n")
+            stats["lines_out"] += len(compat)
         if tbl:
             for idx, (line, tp, AS, NM) in enumerate(group):
                 f = line.rstrip("\r\n").split("\t")
@@ -215,30 +188,17 @@ def main(argv=None):
     p.add_argument("paf_in", help="ECMSD PAF (plain or .gz, or '-' for stdin), made with minimap2 -c")
     p.add_argument("paf_out", help="output PAF (.gz gives gzip, '-' stdout)")
     p.add_argument("--table", help="optional TSV (.gz allowed) listing every alignment with its tags")
-    p.add_argument("--one-per-read", action="store_true",
-                   help="write only the single best alignment of each read, without nc/dm tags")
     p.add_argument("--min-mapq", type=int, default=0,
                    help="drop reads whose compatible alignments all have a MAPQ below this (default: 0 = off)")
-    p.add_argument("--min-aln-len", type=int, default=0,
-                   help="drop reads whose best alignment is shorter than this many bases (default: 0 = off)")
-    p.add_argument("--min-aln-frac", type=float, default=0.0,
-                   help="drop reads of which less than this fraction is aligned (default: 0 = off)")
-    p.add_argument("--min-identity", type=float, default=0.0,
-                   help="drop reads whose best alignment has a lower identity, 1 - NM/length (default: 0 = off)")
     args = p.parse_args(argv)
 
-    s = select_best(args.paf_in, args.paf_out, args.table, args.one_per_read, args.min_mapq,
-                    args.min_aln_len, args.min_aln_frac, args.min_identity)
-    dropped = (s["reads_low_mapq"] + s["reads_short"] + s["reads_low_fraction"]
-               + s["reads_low_identity"])
+    s = select_best(args.paf_in, args.paf_out, args.table, args.min_mapq)
     summary = (f"Alignments: {s['lines']} for {s['reads']} reads; "
                f"{s['reads_multi']} reads with several alignments ({s['reads_AS_tie']} tied on AS "
                f"between references); {s['best_secondary']} reads whose best-AS alignment is a secondary one. "
                f"Written: {s['lines_out']} alignments of {s['reads_out']} reads")
-    if dropped:
-        summary += (f"; dropped {dropped} reads ({s['reads_low_mapq']} low MAPQ, {s['reads_short']} short "
-                    f"alignment, {s['reads_low_fraction']} low aligned fraction, "
-                    f"{s['reads_low_identity']} low identity)")
+    if s["reads_low_mapq"]:
+        summary += f"; dropped {s['reads_low_mapq']} reads with low MAPQ"
     print(summary, file=sys.stderr if args.paf_out == "-" else sys.stdout)
     if s["bad_lines"]:
         print(f"WARNING: {s['bad_lines']} malformed PAF lines skipped", file=sys.stderr)

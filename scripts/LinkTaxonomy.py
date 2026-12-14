@@ -11,7 +11,7 @@ import functools
 import sys
 from collections import defaultdict as d
 
-from common import load_names, opener, ref_taxid
+from common import iter_reads, load_names, opener, ref_taxid
 
 parents = {}
 rank_dict = {}
@@ -129,27 +129,13 @@ def split_weights(members, credible):
     return {r: n / total for r, n in zip(members, disc)}
 
 
-def load_compatible_hits(paf_path, min_mapq):
-    """Per read: (query length, MAPQ of its first alignment) and the distinct references of all
-    its compatible (equally best-scoring) alignments, as written by select_best_alignments.py.
-    A read is kept when the best MAPQ of its alignments reaches min_mapq. Only these two fields
-    are kept, not the whole PAF line, so that memory stays small for deep samples.
-    Returns a dict: read_name -> ((length, mapq), [reference, ...])."""
-    reads = {}
+def compatible_hits(paf_path):
+    """Yield (read name, (query length, MAPQ of its first alignment), [distinct references]) per
+    read of the PAF of select_best_alignments.py, which already applied the MAPQ filter. The
+    lines of a read are adjacent, so one read at a time is held in memory."""
     with opener(paf_path) as fh:
-        for line in fh:
-            fields = line.rstrip().split("\t")
-            if len(fields) < 12:
-                continue
-            mapq = int(fields[11])
-            entry = reads.get(fields[0])
-            if entry is None:
-                reads[fields[0]] = [(fields[1], fields[11]), [fields[5]], mapq]
-            else:
-                if fields[5] not in entry[1]:
-                    entry[1].append(fields[5])
-                entry[2] = max(entry[2], mapq)
-    return {read: (e[0], e[1]) for read, e in reads.items() if e[2] >= min_mapq}
+        for group in iter_reads(fh):
+            yield group[0][0], (group[0][1], group[0][11]), list(dict.fromkeys(f[5] for f in group))
 
 
 def assign_reads(a, credible, passing_taxids, export):
@@ -158,8 +144,6 @@ def assign_reads(a, credible, passing_taxids, export):
     # unit: what credibility, assignment and splitting count; the taxid of the reference
     # when references of one taxid are grouped, else the reference itself
     unit = ref_taxid if a.GroupByTaxid else (lambda r: r)
-    compatible = load_compatible_hits(a.PAF, a.MapQuality)
-    print(f"PAF loaded: {len(compatible)} reads passed MQ filter.")
 
     ref_read_counts = d(int)
     member_counts = d(lambda: d(int))   # unit -> reference -> reads, to name a unit's best reference
@@ -174,7 +158,7 @@ def assign_reads(a, credible, passing_taxids, export):
             path_cache[taxId] = [rank_name.get(rank, "NA") for rank in RANKS]
         return path_cache[taxId]
 
-    for seqId, ((length, mapq), refs) in compatible.items():
+    for seqId, (length, mapq), refs in compatible_hits(a.PAF):
         units = []
         for r in refs:
             u = unit(r)
@@ -257,8 +241,6 @@ def main(argv=None):
     p.add_argument("--TaxonomicHierarchy", default="species",
                    help="taxonomic rank used as the label in the ref_summary (%s); where a reference is not resolved to it, "
                         "the label walks up to the next coarser populated rank (default: species)" % ", ".join(RANKS))
-    p.add_argument("--MapQuality", type=int, default=0,
-                   help="minimum best MAPQ of a read's alignments (default: 0; the pipeline filters in select_best_alignments.py)")
     p.add_argument("--GroupByTaxid", action="store_true",
                    help="treat all references of one taxid (names <taxid>|<accession>) as one unit, as assess_references.py --group-by-taxid")
     run(p.parse_args(argv))

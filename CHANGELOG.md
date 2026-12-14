@@ -43,6 +43,13 @@
 - **`ECMSD.sh`**, **`scripts/coverage.py`**: coverage is calculated from all compatible alignments, so reads that tie between references contribute to each of them; the number of reads in `Mito.paf.gz` is therefore smaller than the number of lines
 - **`ECMSD.sh`**: the mapping output is piped straight into `select_best_alignments.py` and no longer written to disk unless `--keep-all-alignments` is given. On the 1.09 M read test sample this avoids a 337 MB gzip of 16.6 M alignments: mapping of the candidate reads plus best-alignment selection took about 55 s instead of about 5 min
 - **`scripts/select_best_alignments.py`**: keeps only the best alignment of the current read in memory and parses the tags with string searches instead of splitting every line (about 2x faster)
+- **`ECMSD.sh`**: `--group-by-taxid no` is refused: with several references of one taxid the outputs are per taxid, and the plots and `Mito_calls.txt` disagreed
+
+### Removed
+
+- **`scripts/select_best_alignments.py`**: `--one-per-read`, `--min-aln-len`, `--min-aln-frac` and `--min-identity` (never used by the pipeline; read quality is judged in `assess_references.py`)
+- **`scripts/renameFASTA_taxid.py`**: `--all-per-taxid` (never used)
+- **`scripts/LinkTaxonomy.py`**: `--MapQuality`, which repeated the MAPQ filter of `select_best_alignments.py`; **`scripts/coverage.py`**: the MAPQ argument and the duplicate-line set (`Mito.paf.gz` has one line per read and reference, and minimap2 names mates `/1` and `/2`)
 
 ### Fixed
 
@@ -50,6 +57,10 @@
 - **`shell/MakeRef.sh`**: `--update-db` and `--force-rebuild` on a complete database failed in the header renaming step, which looked for its inputs in the database folder instead of the staging folder `update.new/`
 - **`scripts/LinkTaxonomy.py`**: keeps only the length and MAPQ of each read in memory, not its whole PAF line; `scripts/assess_references.py` and `scripts/coverage.py` keep a hash instead of the duplicate key
 - **`shell/MakeRef.sh`**: no longer activates the hard-coded conda environment `/media/inter/pipelines/ECMSD_old/scripts/conda_env`, which broke `--create-db`, `--update-db` and `--extend-db` on every other machine; database jobs now run in the environment ECMSD was started from
+- **`.github/workflows/auto-tag.yml`**: a release tag pointed at the commit before the version sync, so every tagged release (and the Bioconda build from it) reported the previous version in `ECMSD --version` and `db_info.txt`. The tag is now created on the version commit
+- **`ECMSD.sh`**, **`scripts/call_species.py`**: after `extra_refs.fna.gz` is deleted to undo extensions, the stale `max_refs_per_taxid` of `db_info.txt` no longer turns on taxid grouping and a raised `--max-alns`, and the `# db:` line no longer lists extra references
+- **`shell/MakeRef.sh`**: a staging folder `update.new/` left by an interrupted update is discarded when it holds another release than the current one, and always with `--force-rebuild`; it was reused, so an update could install an older release than the one reported as current
+- **`scripts/LinkTaxonomy.py`**: reads `Mito.paf.gz` one read at a time (about 450 bytes per read before, e.g. 4.5 GB for 10 M mitochondrial reads); `iter_reads` moved to `scripts/common.py`
 
 ---
 

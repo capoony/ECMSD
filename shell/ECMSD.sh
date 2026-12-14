@@ -52,7 +52,7 @@ ALL ARGUMENTS:
      | --min-aln-len N                       Minimum alignment length in bp of a read that counts as discriminatory evidence; lower it for very short reads (default: 20)
      | --total-reads N                       Number of input reads (all files, each mate counted) for the column fraction_of_all_reads; if omitted, the input FASTQ is counted (NA with --skip-mapping)
      | --no-dedup                            Count PCR duplicates (same references, start, end and strand) as separate reads in the evidence table
-     | --group-by-taxid MODE                 auto, yes or no: count all references of one taxid (FASTA headers <taxid>|<accession>, e.g. several haplotypes of a species) as one unit for evidence, credibility and assignment; auto = yes when the database has several references of a taxid (default: auto)
+     | --group-by-taxid MODE                 auto or yes: count all references of one taxid (FASTA headers <taxid>|<accession>, e.g. several haplotypes of a species) as one unit for evidence, credibility and assignment; auto = yes when the database has several references of a taxid (default: auto)
      | --keep-all-alignments                 Also keep every alignment (all_alignments PAF and a table with tp, AS, NM, MAPQ); large and slower
   -p | --prefix PREFIX                      Prefix for output files (default: None)
   -t | --threads THREADS                    Number of threads to use (default: THREADS = 10)
@@ -328,9 +328,9 @@ for pair in "-q:${quality}" "-n:${top_n}" "-t:${threads}" "--seed-k:${seed_k}" "
 done
 [[ -z "${total_reads}" || "${total_reads}" =~ ^[1-9][0-9]*$ ]] || { echo "Error: --total-reads requires a positive integer, got '${total_reads}'." >&2; exit 1; }
 case "${group_by_taxid}" in
-auto | yes | no) ;;
+auto | yes) ;;
 *)
-    echo "Error: --group-by-taxid must be auto, yes or no (got '${group_by_taxid}')." >&2
+    echo "Error: --group-by-taxid must be auto or yes (got '${group_by_taxid}'); several references of one taxid can only be reported per taxid." >&2
     exit 1
     ;;
 esac
@@ -558,9 +558,13 @@ run_mapping() {
 # and --max-alns must leave room for all of them plus 20 competitors, or the
 # discriminatory reads of the taxid hit the minimap2 -N limit.
 # Recorded in db_info.txt by MakeRef.sh; counted here for databases built before it was.
-max_per_taxid=$(awk -F'\t' '$1 == "max_refs_per_taxid" { print $2 }' "${DB_INFO}" 2>/dev/null || true)
-[[ "${max_per_taxid}" =~ ^[0-9]+$ ]] ||
-    max_per_taxid=$(gzip -dc "${REFS[@]}" | grep '^>' | cut -d'|' -f1 | sort | uniq -c | awk 'm < $1 { m = $1 } END { print m + 0 }')
+# RefSeq holds one reference per taxid; db_info.txt is stale once extra_refs.fna.gz is deleted.
+max_per_taxid=1
+if (( ${#REFS[@]} > 1 )); then
+    max_per_taxid=$(awk -F'\t' '$1 == "max_refs_per_taxid" { print $2 }' "${DB_INFO}" 2>/dev/null || true)
+    [[ "${max_per_taxid}" =~ ^[0-9]+$ ]] ||
+        max_per_taxid=$(gzip -dc "${REFS[@]}" | grep '^>' | cut -d'|' -f1 | sort | uniq -c | awk 'm < $1 { m = $1 } END { print m + 0 }')
+fi
 if [[ "${group_by_taxid}" == "auto" ]]; then
     group_by_taxid="no"
     (( max_per_taxid > 1 )) && group_by_taxid="yes"
@@ -665,10 +669,8 @@ if [[ "${skip_mapping}" == "yes" && -f "${COVERAGE_OUT}" ]]; then
     echo "Skipping coverage calculation — reusing existing ${COVERAGE_OUT}"
 else
     echo "Calculating per-reference coverage (all compatible alignments)..."
-    # -q was already applied to whole reads by select_best_alignments.py (best MAPQ of the
-    # read's compatible alignments); applying it again per alignment would drop tied
-    # alignments of reads that were kept, so no further MAPQ filter here.
-    python3 "${SCRIPT_DIR}/coverage.py" "${PAF}.gz" "${COVERAGE_OUT}" 0
+    # -q was already applied to whole reads by select_best_alignments.py
+    python3 "${SCRIPT_DIR}/coverage.py" "${PAF}.gz" "${COVERAGE_OUT}"
 fi
 
 ###############################################################################
@@ -688,7 +690,6 @@ python3 "${SCRIPT_DIR}/LinkTaxonomy.py" \
     --Evidence "${EVIDENCE_OUT}" \
     --CovThreshold "${cov_threshold}" \
     --TaxonomicHierarchy "${taxonomic_hierarchy}" \
-    --MapQuality "${quality}" \
     $([[ "${group_by_taxid}" == "yes" ]] && echo --GroupByTaxid) \
     --output "${output_base}"
 

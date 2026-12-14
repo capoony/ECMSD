@@ -133,8 +133,6 @@ if (file.exists(calls_file)) {
     distinct(TaxID, !!sym(Taxon)) %>%
     mutate(TaxID = as.character(TaxID)) %>%
     left_join(unit_status, by = c("TaxID" = "taxids")) %>%
-    # call_species.py treats a unit without evidence row as confident
-    mutate(status = coalesce(status, "confident")) %>%
     group_by(!!sym(Taxon)) %>%
     summarise(status = if (n_distinct(status) == 1) first(status) else "mixed", .groups = "drop")
 }

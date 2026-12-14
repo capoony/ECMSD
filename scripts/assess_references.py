@@ -61,7 +61,7 @@ import argparse
 import math
 import sys
 
-from common import load_names, opener, ref_taxid
+from common import iter_reads, load_names, opener, ref_taxid
 
 NBINS = 20
 SUBWIN = 100   # bp; the densest-window share slides in steps of SUBWIN
@@ -71,22 +71,6 @@ HEADER = ["reference", "taxon_name", "ref_length", "compatible_reads", "discrimi
           "compatible_depth", "discriminatory_depth", "compatible_evenness",
           "discriminatory_evenness", "breadth_ratio", "discriminatory_windows", "window_ratio", "max_1kb_share", "discriminatory_identity", "discriminatory_exact", "edit_distance_decline", "duplicate_fraction", "credible", "reason",
           "credible_overlap", "call_status", "call_group", "call_reason"]
-
-
-def iter_reads(fh):
-    """Yield the PAF fields of all lines of one read; they are adjacent in the file."""
-    name, group = None, []
-    for line in fh:
-        f = line.rstrip("\r\n").split("\t")
-        if len(f) < 12:
-            continue  # stray log text or blank line
-        if f[0] != name:
-            if group:
-                yield group
-            name, group = f[0], []
-        group.append(f)
-    if group:
-        yield group
 
 
 def parse_alignment(f):

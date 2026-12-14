@@ -22,6 +22,7 @@ species are only its closest relatives in the database.
 """
 import argparse
 import csv
+import os
 import sys
 from collections import defaultdict
 
@@ -105,7 +106,9 @@ def db_line(path):
     line = (f"RefSeq release {info.get('refseq_release', 'unknown')}, "
             f"downloaded {info.get('refseq_downloaded', 'unknown')}, built {info.get('built', 'unknown')}, "
             f"taxonomy {info.get('taxdump_downloaded', 'unknown')}")
-    if info.get("n_extra_references", "0") != "0":
+    # deleting extra_refs.fna.gz undoes the extensions but leaves db_info.txt as it was
+    extra = os.path.join(os.path.dirname(os.path.abspath(path)), "extra_refs.fna.gz")
+    if info.get("n_extra_references", "0") != "0" and os.path.exists(extra):
         line += f", {info['n_extra_references']} extra references (extended {info.get('extended', 'unknown')})"
     return line
 
