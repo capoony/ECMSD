@@ -110,10 +110,8 @@ class CallReportTests(unittest.TestCase):
     def test_report_warns_when_a_call_is_not_confident(self):
         rows = [["D. melanogaster", "confident", 0.6, 60, "1", "x", "-"],
                 ["D. simulans", "poor_fit", 0.4, 40, "2", "y", "-"]]
-        text = cs.report(rows, "some calls are not confident, see status")
+        text = cs.report(rows, "some calls are not confident")
         self.assertIn("poor_fit", text)
-        self.assertIn("Only confident rows are species calls", text)
-        self.assertNotIn("Only confident", cs.report(rows[:1], "all calls confident"))
 
 
 if __name__ == "__main__":

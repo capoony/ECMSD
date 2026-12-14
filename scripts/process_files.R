@@ -232,9 +232,7 @@ if (!no_data) {
     tail <- trimws(sub("^[^:,;]*[:,;]?", "", verdict))
     p2 <- p2 +
       labs(subtitle = bquote("Sample: " * phantom(bold(.(head)))),
-           caption = paste(c(strwrap(tail, width = 100),
-                             "Only confident taxa are species calls; see Mito_calls.txt for the reasons."),
-                           collapse = "\n"))
+           caption = if (nzchar(tail)) paste(strwrap(tail, width = 100), collapse = "\n"))
     g2 <- ggplotGrob(p2)
     g_col <- ggplotGrob(p2 + labs(subtitle = bquote(phantom("Sample: ") * bold(.(head)))) +
       theme(plot.subtitle = element_text(size = 11,

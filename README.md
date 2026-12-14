@@ -386,7 +386,7 @@ output_directory/
 
 ### Output File Descriptions
 
-- **Mito_calls.txt**: the main result. The first line gives the verdict for the sample (`# sample: all calls confident`, `some calls are not confident, see status`, or that the reads fit no reference well and come from an unsampled species or haplotype of one genus); the second line gives the database version. Then one row per call: `call`, `status`, `proportion` (share of the reads assigned to any reference, not of the sample), `weighted_reads`, `fraction_of_all_reads` (`weighted_reads` / all input reads, `NA` if unknown), `taxids`, `members` and `reason`. **Only `confident` rows are species calls.** The status is:
+- **Mito_calls.txt**: the main result. The first line gives the verdict for the sample (`# sample: all calls confident`, `some calls are not confident`, or that the reads fit no reference well and come from an unsampled species or haplotype of one genus); the second line gives the database version. Then one row per call: `call`, `status`, `proportion` (share of the reads assigned to any reference, not of the sample), `weighted_reads`, `fraction_of_all_reads` (`weighted_reads` / all input reads, `NA` if unknown), `taxids`, `members` and `reason`. **Only `confident` rows are species calls.** The status is:
 
   - `confident`: the reads fit this reference as well as reads fit their own species, and they separate it from the other reported references;
   - `ambiguous`: references that share most of their reads (one row per group, e.g. `Drosophila group: D. mauritiana / D. simulans`); the reads cannot tell which of them is present;

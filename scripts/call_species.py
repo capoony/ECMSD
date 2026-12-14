@@ -95,7 +95,7 @@ def make_calls(calls, weights, genus):
     elif all(r[1] == "confident" for r in rows):
         verdict = "all calls confident"
     else:
-        verdict = "some calls are not confident, see status"
+        verdict = "some calls are not confident"
     return rows, verdict
 
 
@@ -115,8 +115,6 @@ def report(rows, verdict):
     lines = [f"Sample: {verdict}"]
     for r in rows:
         lines.append(f"  {r[1]:<13} {r[2]:6.3f}  {r[0]}")
-    if any(r[1] != "confident" for r in rows):
-        lines.append("  Only confident rows are species calls; see the reason column of Mito_calls.txt.")
     return "\n".join(lines)
 
 

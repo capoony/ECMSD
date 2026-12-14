@@ -21,7 +21,7 @@ class CallSpeciesTests(unittest.TestCase):
         grp = next(r for r in rows if r[4] == "1,2")
         self.assertEqual(grp[1], "poor_fit")
         self.assertTrue(grp[0].startswith("Drosophila group (G1): D. mauritiana / D. simulans"))
-        self.assertEqual(verdict, "some calls are not confident, see status")
+        self.assertEqual(verdict, "some calls are not confident")
 
     def test_all_poor_fit_in_one_genus_falls_back_to_genus(self):
         _, verdict = cs.make_calls(CALLS, {"1": 30, "2": 20}, {"1": "Drosophila", "2": "Drosophila"})
