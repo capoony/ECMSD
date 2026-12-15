@@ -39,6 +39,20 @@ class CoverageTests(unittest.TestCase):
         (row,) = run([paf("r", "A", 0, 100)], gz=False)
         self.assertEqual(row[4], "100.00")
 
+    def test_std_uses_squared_depth(self):
+        # depth 2 on half of 100 positions: mean 1, variance (200/100 - 1) = 1
+        (row,) = run([paf("r", "A", 0, 50), paf("s", "A", 0, 50)])
+        self.assertEqual(row[2:], ["1.00", "1.00", "50.00"])
+
+    def test_zero_length_reference_gives_zeros(self):
+        (row,) = run([paf("r", "A", 0, 0, ref_len=0)])
+        self.assertEqual(row, ["A", "0", "0.00", "0.00", "0.00"])
+
+    def test_lines_with_fewer_than_12_fields_are_skipped_not_fatal(self):
+        short = "\t".join(["x", "50", "0", "50", "+", "B", "100", "0", "50", "50", "50"]) + "\n"
+        rows = run([short, paf("r", "A", 0, 100)])
+        self.assertEqual([r[0] for r in rows], ["A"])
+
 
 if __name__ == "__main__":
     unittest.main()
