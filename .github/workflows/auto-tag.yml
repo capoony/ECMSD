@@ -26,13 +26,15 @@ jobs:
           release_branches: main
           dry_run: true
 
-      - name: Update version in ECMSD.sh from tag
+      - name: Update version in ECMSD.sh and CHANGELOG.md from tag
         if: steps.tag.outputs.new_tag != ''
         env:
           TAG: ${{ steps.tag.outputs.new_tag }}
         run: |
           VERSION=${TAG#v}
           sed -i "s/^version=.*/version=\"$VERSION\"/" shell/ECMSD.sh
+          # "## Unreleased" or "## Unreleased — Title" becomes "## vX.Y.Z[ — Title] (date)"
+          sed -i "0,/^## Unreleased/s/^## Unreleased\(.*\)$/## $TAG\1 ($(date -u +%F))/" CHANGELOG.md
 
       - name: Commit ECMSD.sh version back to main
         id: commit
@@ -44,7 +46,7 @@ jobs:
         run: |
           git config user.name "$AUTHOR"
           git config user.email "$EMAIL"
-          git add shell/ECMSD.sh
+          git add shell/ECMSD.sh CHANGELOG.md
           git commit -m "chore: sync version to $NEW_TAG [skip ci]" || true
           git push origin HEAD:main
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
