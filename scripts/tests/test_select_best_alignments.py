@@ -248,6 +248,27 @@ class SelectBestTests(unittest.TestCase):
         self.assertIn("no alignment has an AS tag", rc)
         self.assertEqual(self.main_run([])[0], 0)
 
+    # ---- parse_tags ----
+
+    def test_parse_tags_reads_each_tag_wherever_it_sits(self):
+        pt = sba.parse_tags
+        self.assertEqual(pt("tp:A:P\tNM:i:4\tAS:i:70"), ("P", 70, 4))
+        self.assertEqual(pt("AS:i:123\tNM:i:12\ttp:A:S"), ("S", 123, 12))
+        self.assertEqual(pt("AS:i:7\ttp:A:P"), ("P", 7, None))
+        self.assertEqual(pt("NM:i:0"), (None, None, 0))   # a single tag, first and last
+        self.assertEqual(pt("AS:i:-5"), (None, -5, None))
+        self.assertEqual(pt("tp:A:P"), ("P", None, None))
+        self.assertEqual(pt(""), (None, None, None))
+
+    def test_parse_tags_ignores_tags_that_only_end_in_the_same_letters(self):
+        # "dAS:i:" / "xNM:i:" / "ntp:A:" are other tags, not AS, NM, tp
+        self.assertEqual(sba.parse_tags("dAS:i:9\txNM:i:8\tntp:A:S\tAS:i:7"), (None, 7, None))
+        self.assertEqual(sba.parse_tags("dAS:i:9\txNM:i:8\tntp:A:S"), (None, None, None))
+
+    def test_parse_tags_takes_the_whole_number_before_the_next_tab(self):
+        self.assertEqual(sba.parse_tags("AS:i:1000\tNM:i:25\tde:f:0.1"), (None, 1000, 25))
+        self.assertEqual(sba.parse_tags("AS:i:1000"), (None, 1000, None))
+
     # ---- compatible alignments (default mode) ----
 
     def test_all_tied_alignments_are_kept_with_nc_tag(self):
