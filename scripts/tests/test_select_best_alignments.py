@@ -1,3 +1,5 @@
+import contextlib
+import io
 import os
 import sys
 import tempfile
@@ -187,6 +189,64 @@ class SelectBestTests(unittest.TestCase):
                        aln("r", "3|c", 0, 50, tp="S", AS=1000)])
         self.assertEqual(len(out), 2)
         self.assertEqual(out[0][14:], ["nc:i:2", "dm:i:1000", "na:i:3"])
+
+    # ---- main: summary and warnings ----
+
+    @staticmethod
+    def main_run(lines, *args, out="out.paf"):
+        d = tempfile.mkdtemp()
+        src = os.path.join(d, "in.paf")
+        with open(src, "w") as fh:
+            fh.writelines(lines)
+        class Keep(io.StringIO):
+            close = lambda self: None  # the "-" output closes sys.stdout
+        o, e = Keep(), io.StringIO()
+        with contextlib.redirect_stdout(o), contextlib.redirect_stderr(e):
+            try:
+                rc = sba.main([src, out if out == "-" else os.path.join(d, out), *args])
+            except SystemExit as x:
+                rc = x.code
+        return rc, o.getvalue(), e.getvalue()
+
+    def test_clean_run_prints_only_the_summary(self):
+        rc, so, se = self.main_run([aln("r", "A", 0, 50, AS=100, NM=0), aln("r", "B", 0, 50, tp="S", AS=90, NM=1)])
+        self.assertEqual((rc, se), (0, ""))
+        self.assertEqual(so, "Alignments: 2 for 1 reads; 1 reads with several alignments (0 tied on AS between "
+                             "references); 0 reads whose best-AS alignment is a secondary one. "
+                             "Written: 1 alignments of 1 reads\n")
+
+    def test_summary_goes_to_stderr_when_the_paf_goes_to_stdout(self):
+        rc, so, se = self.main_run([aln("r", "A", 0, 50, AS=100, NM=0)], out="-")
+        self.assertTrue(se.startswith("Alignments: 1 for 1 reads"))
+        self.assertTrue(so.startswith("r\t50\t"))
+
+    def test_low_mapq_drops_are_reported_in_the_summary(self):
+        _, so, _ = self.main_run([aln("r", "A", 0, 50, 0, AS=100, NM=0)], "--min-mapq", "5")
+        self.assertTrue(so.endswith("Written: 0 alignments of 0 reads; dropped 1 reads with low MAPQ\n"))
+
+    def test_malformed_lines_are_warned_about(self):
+        f = aln("r", "A", 0, 50, AS=100, NM=0).split("\t")
+        f[7] = "x"
+        bad = "\t".join(f)
+        _, _, se = self.main_run([bad, aln("q", "A", 0, 50, AS=100, NM=0)])
+        self.assertEqual(se, "WARNING: 1 malformed PAF lines skipped\n")
+
+    def test_missing_tags_are_warned_about_in_order_with_counts(self):
+        lines = [aln("a", "A", 0, 50, tp=None, AS=100), aln("b", "A", 0, 50, AS=100, NM=0), aln("c", "A", 0, 50, AS=90)]
+        _, _, se = self.main_run(lines)
+        self.assertEqual(se, "WARNING: 2 of 3 alignments lack the NM tag\n"
+                             "WARNING: 1 of 3 alignments lack the tp tag\n")
+
+    def test_reads_without_any_AS_are_warned_about(self):
+        _, _, se = self.main_run([aln("a", "A", 0, 50, AS=100, NM=0), aln("b", "A", 0, 50, NM=0)])
+        self.assertEqual(se, "WARNING: 1 of 2 alignments lack the AS tag\n"
+                             "WARNING: 1 reads have no AS on any alignment; "
+                             "their primary (or first) alignment was used\n")
+
+    def test_no_AS_anywhere_exits_with_a_message_but_empty_input_is_fine(self):
+        rc, _, _ = self.main_run([aln("a", "A", 0, 50, NM=0)])
+        self.assertIn("no alignment has an AS tag", rc)
+        self.assertEqual(self.main_run([])[0], 0)
 
     # ---- compatible alignments (default mode) ----
 
