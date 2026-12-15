@@ -2,6 +2,14 @@
 
 ---
 
+## Unreleased
+
+### Added
+
+- **CITATION.cff**: GitHub's "Cite this repository" button and Zenodo now point to the pastForward bioRxiv paper
+
+---
+
 ## v1.4.0 — Reference evidence and species calls (2026-12-15)
 
 ### Added
