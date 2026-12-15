@@ -101,6 +101,93 @@ class SelectBestTests(unittest.TestCase):
         self.assertEqual(rows["A"][hdr.index("AS_delta")], "20")
         self.assertEqual(rows["A"][hdr.index("n_alignments")], "2")
 
+    # ---- flush: margins, counters, table cells; rank_key ----
+
+    def test_rank_key_orders_AS_then_primary_then_NM(self):
+        rk = sba.rank_key
+        self.assertEqual(rk("P", 80, 2), (0, -80, 0, 2))
+        self.assertEqual(rk(None, None, None), (1, 0, 1, sba.INF))
+        self.assertLess(rk("S", 90, 5), rk("P", 80, 0))   # higher AS beats everything below it
+        self.assertLess(rk("P", 80, 5), rk("S", 80, 0))   # then primary
+        self.assertLess(rk("S", 80, 1), rk("S", 80, 2))   # then fewer mismatches
+        self.assertLess(rk("S", 80, 9), rk("S", 80, None))
+        self.assertLess(rk("S", 1, None), rk(None, None, None))  # any AS beats none
+
+    def test_margin_to_other_taxid_is_dt_when_it_differs_from_dm(self):
+        out, _ = run([aln("r", "1|a", 0, 50, AS=100), aln("r", "1|b", 0, 50, tp="S", AS=95),
+                      aln("r", "2|c", 0, 50, tp="S", AS=30)])
+        self.assertEqual(out[0][12:], ["tp:A:P", "AS:i:100", "nc:i:1", "dm:i:5", "dt:i:70", "na:i:3"])
+
+    def test_dt_is_minus_one_when_every_lower_hit_is_the_same_taxid(self):
+        out, _ = run([aln("r", "1|a", 0, 50, AS=100), aln("r", "1|b", 0, 50, tp="S", AS=90)])
+        self.assertEqual(out[0][14:], ["nc:i:1", "dm:i:10", "dt:i:-1", "na:i:2"])
+
+    def test_no_dt_when_lower_hit_is_another_taxid_or_there_is_none(self):
+        out, _ = run([aln("r", "1|a", 0, 50, AS=100), aln("r", "2|b", 0, 50, tp="S", AS=40)])
+        self.assertEqual(out[0][14:], ["nc:i:1", "dm:i:60", "na:i:2"])
+        out, _ = run([aln("r", "1|a", 0, 50, AS=100)])
+        self.assertEqual(out[0][14:], ["nc:i:1", "na:i:1"])
+
+    def test_alignments_tied_with_the_top_are_not_lower_competitors(self):
+        # A and B tie at 100 (same taxid); C is 20 lower and a different taxid
+        out, _ = run([aln("r", "1|a", 0, 50, AS=100), aln("r", "1|b", 0, 50, tp="S", AS=100),
+                      aln("r", "2|c", 0, 50, tp="S", AS=80)])
+        self.assertEqual(out[0][14:], ["nc:i:2", "dm:i:20", "na:i:3"])
+
+    def test_multi_and_tie_counters(self):
+        _, st = run([aln("r", "A", 0, 50, AS=100)])
+        self.assertEqual((st["reads_multi"], st["reads_AS_tie"]), (0, 0))
+        _, st = run([aln("r", "A", 0, 50, AS=100), aln("r", "B", 0, 50, tp="S", AS=90)])
+        self.assertEqual((st["reads_multi"], st["reads_AS_tie"]), (1, 0))
+
+    def test_table_cells_for_present_and_missing_tags(self):
+        _, _, tbl = run([aln("r", "A", 0, 50, tp=None, AS=90), aln("r", "B", 0, 50, tp="S", AS=70)], table=True)
+        hdr = tbl[0]
+        a, b = tbl[1], tbl[2]
+        self.assertEqual([a[hdr.index(c)] for c in ("tp", "AS", "NM", "AS_delta")], ["NA", "90", "NA", "0"])
+        b = dict(zip(hdr, b))
+        self.assertEqual((b["tp"], b["AS"], b["NM"], b["AS_delta"]), ("S", "70", "NA", "20"))
+        _, _, tbl = run([aln("r", "A", 0, 50, AS=90, NM=3)], table=True)
+        self.assertEqual([tbl[1][hdr.index(c)] for c in ("tp", "AS", "NM")], ["P", "90", "3"])
+
+    def test_table_delta_is_NA_only_for_the_alignment_without_AS(self):
+        _, _, tbl = run([aln("r", "A", 0, 50, AS=100), aln("r", "B", 0, 50, tp="S")], table=True)
+        hdr = tbl[0]
+        self.assertEqual([r[hdr.index("AS_delta")] for r in tbl[1:]], ["0", "NA"])
+        self.assertEqual(tbl[2][hdr.index("AS")], "NA")
+
+    def test_table_delta_is_a_difference_not_a_remainder(self):
+        out, _, tbl = run([aln("r", "A", 0, 50, AS=100), aln("r", "B", 0, 50, tp="S", AS=30)], table=True)
+        self.assertEqual(tbl[2][tbl[0].index("AS_delta")], "70")
+        self.assertIn("dm:i:70", out[0])
+
+    def test_table_row_has_every_paf_field_in_its_column(self):
+        line = "\t".join(["rd", "101", "3", "97", "-", "B", "5000", "11", "107", "83", "96", "13",
+                          "tp:A:P", "NM:i:4", "AS:i:70"]) + "\n"
+        _, _, tbl = run([line], table=True)
+        self.assertEqual(dict(zip(tbl[0], tbl[1])), {
+            "read": "rd", "ref": "B", "ref_len": "5000", "ref_start": "11", "ref_end": "107", "query_len": "101",
+            "query_start": "3", "query_end": "97", "strand": "-", "aligned_len": "96", "mapq": "13",
+            "tp": "P", "AS": "70", "NM": "4", "best": "1", "AS_delta": "0", "n_alignments": "1"})
+
+    def test_without_AS_the_primary_wins_whatever_the_name_NM_or_mapq(self):
+        # S comes first and has the smaller name, fewer mismatches and lower mapq: only tp decides
+        out, st = run([aln("r", "A", 0, 50, 0, "S", NM=0), aln("r", "B", 0, 50, 30, "P", NM=5)])
+        self.assertEqual([o[5] for o in out], ["B"])
+        self.assertEqual(st["best_secondary"], 0)
+
+    def test_best_among_tied_alignments_is_the_primary_whatever_the_name_NM_or_mapq(self):
+        out, st = run([aln("r", "A", 0, 50, 0, "S", AS=90, NM=0), aln("r", "B", 0, 50, 30, "P", AS=90, NM=5)])
+        self.assertEqual(len(out), 2)
+        self.assertEqual(st["best_secondary"], 0)
+
+    def test_large_scores_give_the_same_margins_and_ties(self):
+        # AS above 256 are not cached ints: a tie or equal margins must be compared by value
+        out, st = run([aln("r", "1|a", 0, 50, AS=2000), aln("r", "2|b", 0, 50, tp="S", AS=2000),
+                       aln("r", "3|c", 0, 50, tp="S", AS=1000)])
+        self.assertEqual(len(out), 2)
+        self.assertEqual(out[0][14:], ["nc:i:2", "dm:i:1000", "na:i:3"])
+
     # ---- compatible alignments (default mode) ----
 
     def test_all_tied_alignments_are_kept_with_nc_tag(self):
