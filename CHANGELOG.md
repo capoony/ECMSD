@@ -2,7 +2,7 @@
 
 ---
 
-## Unreleased — Reference evidence and species calls
+## v1.4.0 — Reference evidence and species calls (2026-12-15)
 
 ### Added
 
