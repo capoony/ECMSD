@@ -1,3 +1,4 @@
+import contextlib
 import io
 import math
 import os
@@ -484,6 +485,360 @@ class CallTests(unittest.TestCase):
         self.assertEqual(refs["1"].disc, 60)
         self.assertEqual((c["1"][1], c["2"][1]), ("ambiguous", "ambiguous"))
         self.assertTrue(c["1"][0].startswith("2:0.53"))
+
+def raw(read="r", qlen=77, qs=3, qe=60, strand="-", ref="9|AB", rlen=3000, start=111, end=222, alen=333, **tags):
+    tags = {"NM": 2, "AS": 500, **tags}
+    f = [read, qlen, qs, qe, strand, ref, rlen, start, end, 300, alen, 44] + [f"{k}:i:{v}" for k, v in tags.items()]
+    return "\t".join(map(str, f)) + "\n"
+
+
+class FieldIndexTests(unittest.TestCase):
+    """Every PAF column and tag read to a distinct value, so swapped indexes show."""
+
+    def test_parse_alignment_reads_each_field(self):
+        f = raw(dm=15, na=7, dt=25).rstrip("\n").split("\t")
+        self.assertEqual(ar.parse_alignment(f), ("9|AB", 3000, 111, 222, 77, 57, 333, 500, 2, 15, 7, "-", 25))
+        self.assertEqual(ar.parse_alignment(raw().rstrip("\n").split("\t"))[7:], (500, 2, None, None, "-", None))
+
+    def test_collect_uses_each_field(self):
+        refs, st = collect([raw(dm=15, na=7)], min_aln_len=300)
+        ev = refs["9|AB"]
+        self.assertEqual((ev.length, ev.compat, ev.disc, ev.limit), (3000, 1, 1, 0))
+        self.assertEqual((ev.cdiff, ev.ddiff), ({111: 1, 222: -1},) * 2)
+        self.assertEqual((ev.dnm, ev.dalen, ev.dn, ev.dhist), (2, 333, 1, [0, 0, 1, 0]))
+        self.assertEqual(ev.dsub, {1: 1})
+        self.assertEqual(ev.cbins.index(1), 1)
+        self.assertEqual(st, dict(reads=1, unique=1, shared=0, discriminatory=1, weak=0, duplicates=0))
+
+    def test_margin_alignment_fraction_and_identity_thresholds_are_inclusive(self):
+        # qspan/qlen = 0.5 and identity = 0.5 exactly; alignment length equals the minimum
+        r = lambda **k: collect([raw(qlen=114, qs=0, qe=57, alen=57, NM=28, dm=10, **k)], min_aln_len=57,
+                                min_aln_frac=0.5, min_identity=0.5 - 1 / 114 + 1 / 57 - 1 / 57)[0]["9|AB"]
+        self.assertEqual(r().disc, 1)
+        self.assertEqual(collect([raw(dm=9)], min_margin=10)[0]["9|AB"].weak, 1)
+        self.assertEqual(collect([raw(dm=10)], min_margin=10)[0]["9|AB"].disc, 1)
+
+    def test_good_quality_boundaries(self):
+        a = ar.parse_alignment(raw(qlen=100, qs=0, qe=50, alen=50, NM=5).rstrip("\n").split("\t"))
+        self.assertTrue(ar.good_quality(a, 50, 0.5, 0.9))
+        self.assertFalse(ar.good_quality(a, 51, 0.5, 0.9))
+        self.assertFalse(ar.good_quality(a, 50, 0.51, 0.9))
+        self.assertTrue(ar.good_quality(a, 50, 0.5, 0.9))
+        self.assertTrue(ar.good_quality(a, 50, 0.5, 0.9 - 1e-9))
+        self.assertFalse(ar.good_quality(a, 50, 0.5, 0.9 + 1e-9))
+
+    def test_unique_best_after_dedup_key_includes_strand(self):
+        refs, st = collect([raw("a", strand="+"), raw("b", strand="-")])
+        self.assertEqual(st["duplicates"], 0)
+
+    def test_add_identity_edges(self):
+        ev = ar.RefEvidence(100)
+        for nm in (0, 1, 3, 4, 300):
+            ev.add_identity((0,) * 6 + (10, 0, nm))
+        ev.add_identity((0,) * 6 + (0, 0, 1))      # zero alignment length is skipped
+        self.assertEqual((ev.dn, ev.dnm, ev.dalen, ev.dexact, ev.dhist), (5, 308, 50, 1, [1, 1, 0, 1]))
+
+    def test_add_bins_on_own_reference_length(self):
+        ev = ar.RefEvidence(1000)
+        ev.add((0, 400, 100, 300, 0, 0, 0), True)       # midpoint 200 of 400 -> bin 10
+        ev.add((0, 1000, 990, 1000, 0, 0, 0), False)    # last bin
+        ev.add((0, 0, 40, 60, 0, 0, 0), False)          # unknown length -> bin 0
+        self.assertEqual((ev.cbins[10], ev.cbins[19], ev.cbins[0], sum(ev.cbins)), (1, 1, 1, 3))
+        self.assertEqual((ev.dbins[10], sum(ev.dbins), ev.dsub), (1, 1, {2: 1}))
+        self.assertEqual(ev.ddiff, {100: 1, 300: -1})
+
+    def test_spatial_exact_values(self):
+        self.assertEqual(ar.spatial({0: 1, 5: 2, 24: 1}, 2500, 4), (2 / 3, 1.0))
+        self.assertEqual(ar.spatial({0: 2}, 2500, 2), (1 / 3, 1.0))
+        self.assertEqual(ar.spatial({0: 1}, 50, 1), (1.0, 1.0))
+        self.assertEqual(ar.spatial({0: 1, 9: 1}, 1000, 2), (1.0, 1.0))
+        self.assertEqual(ar.spatial({0: 1, 12: 1, 13: 1}, 2500, 3), (2 / 3, 2 / 3))
+        self.assertEqual(ar.spatial({}, 1000, 0), (None, None))
+        self.assertEqual(ar.spatial({0: 1}, 0, 1), (None, None))
+
+
+class WriteTableTests(unittest.TestCase):
+
+    def test_row_columns_in_header_order(self):
+        refs, _ = collect([aln(f"d{i}", "7", i * 60, dm=20) for i in range(5)] + [aln("s", "7", 700, nc=2), aln("s", "8", 700, nc=2)])
+        out = io.StringIO()
+        n = ar.write_table(refs, out, {"7": "Aa bb"}, 3, 1, 0)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[0].split("\t"), ar.HEADER)
+        self.assertEqual(lines[1].split("\t")[:8], ["7", "Aa_bb", "1000", "6", "5", "0", "1", "0"])
+        self.assertEqual(lines[2].split("\t")[:8], ["8", "NA", "1000", "1", "0", "0", "1", "0"])
+        self.assertEqual(lines[2].split("\t")[22:24], ["no", "few_discriminatory_reads;low_discriminatory_breadth"])
+        self.assertEqual(n, 1)
+
+    def test_numeric_columns_are_formatted_and_ordered(self):
+        refs, _ = collect([aln(f"d{i}", "7", i * 100, dm=20, NM=i % 2) for i in range(10)])
+        out = io.StringIO()
+        ar.write_table(refs, out, {}, 3, 1, 0)
+        row = dict(zip(ar.HEADER, out.getvalue().splitlines()[1].split("\t")))
+        m, _, _ = ar.judge(refs["7"], 3, 1, 0)
+        self.assertEqual((row["compatible_breadth"], row["discriminatory_breadth"]), ("50.00", "50.00"))
+        self.assertEqual((row["compatible_depth"], row["discriminatory_depth"]), ("0.50", "0.50"))
+        self.assertEqual((row["compatible_evenness"], row["discriminatory_evenness"]), ("%.3f" % m["compat_even"], "%.3f" % m["disc_even"]))
+        self.assertEqual(row["breadth_ratio"], "%.3f" % m["breadth_ratio"])
+        self.assertEqual((row["discriminatory_windows"], row["window_ratio"], row["max_1kb_share"]),
+                         ("%.3f" % m["disc_windows"], "%.3f" % m["window_ratio"], "%.3f" % m["max_1kb"]))
+        self.assertEqual((row["discriminatory_identity"], row["discriminatory_exact"]), ("0.9900", "0.500"))
+        self.assertEqual((row["edit_distance_decline"], row["duplicate_fraction"]), ("1.000", "0.000"))
+        self.assertEqual((row["credible"], row["reason"], row["credible_overlap"], row["call_status"],
+                          row["call_group"], row["call_reason"]), ("yes", "pass", "-", "confident", "-", "-"))
+
+    def test_rows_sorted_by_disc_then_compat_then_name(self):
+        lines = [aln("a", "B", 0, dm=20), aln("b", "A", 0, dm=20), aln("c", "C", 0, dm=20), aln("d", "C", 60, dm=20),
+                 aln("s", "D", 0, nc=2), aln("s", "E", 0, nc=2), aln("t", "E", 60, nc=2), aln("t", "D", 60, nc=2),
+                 aln("u", "E", 120, nc=2), aln("u", "F", 120, nc=2)]
+        out = io.StringIO()
+        ar.write_table(collect(lines)[0], out, {}, 1, 0, 0)
+        self.assertEqual([l.split("\t")[0] for l in out.getvalue().splitlines()[1:]], ["C", "A", "B", "E", "D", "F"])
+
+    def test_call_arguments_are_passed_through(self):
+        refs, _ = collect([aln(f"d{i}", "7", i * 60, dm=20) for i in range(5)])
+        out = io.StringIO()
+        ar.write_table(refs, out, {}, 3, 1, 0, 0.0, min_decline=1.5)
+        self.assertEqual(out.getvalue().splitlines()[1].split("\t")[25], "poor_fit")
+
+
+class MainTests(unittest.TestCase):
+
+    def run_main(self, lines, *args):
+        d = tempfile.mkdtemp()
+        paf, out = os.path.join(d, "in.paf"), os.path.join(d, "out.tsv")
+        with open(paf, "w") as fh:
+            fh.writelines(lines)
+        buf = io.StringIO()
+        old, sys.stdout = sys.stdout, buf
+        try:
+            rc = ar.main(["--PAF", paf, "--output", out, *args])
+        finally:
+            sys.stdout = old
+        return rc, buf.getvalue(), out, [l.split("\t") for l in open(out).read().splitlines()]
+
+    def test_summary_line_and_return_code(self):
+        lines = self_lines() + [aln("d0x", "7", 0, dm=20), aln("w", "8", 300, dm=2)]
+        rc, text, out, _ = self.run_main(lines, "--min-disc-reads", "3", "--min-disc-breadth", "1",
+                                         "--min-disc-evenness", "0", "--min-window-ratio", "0")
+        self.assertEqual(rc, 0)
+        self.assertEqual(text, "Reference evidence: 7 reads (1 PCR duplicates skipped), 1 shared between references, "
+                               f"5 discriminatory, 1 with a unique but weak best alignment; 1 of 2 references credible. Written to: {out}\n")
+
+    def test_options_reach_collect_and_judge(self):
+        base = [aln(f"d{i}", "7", i * 60, dm=20) for i in range(5)]
+        col = lambda rows, name: dict(zip(rows[0], [r for r in rows[1:] if r[0] == name][0]))
+        _, _, _, rows = self.run_main(base)
+        self.assertEqual((col(rows, "7")["discriminatory_reads"], col(rows, "7")["credible"]), ("5", "no"))
+        a = ["--min-disc-reads", "5", "--min-disc-breadth", "0", "--min-disc-evenness", "0", "--min-window-ratio", "0"]
+        self.assertEqual(col(self.run_main(base, *a)[3], "7")["credible"], "yes")
+        self.assertEqual(col(self.run_main(base, *a, "--min-disc-reads", "6")[3], "7")["credible"], "no")
+        self.assertEqual(col(self.run_main(base, *a, "--min-margin", "21")[3], "7")["weak_unique_reads"], "5")
+        self.assertEqual(col(self.run_main(base, *a, "--min-aln-len", "51")[3], "7")["weak_unique_reads"], "5")
+        self.assertEqual(col(self.run_main(base, *a, "--min-aln-frac", "1.1")[3], "7")["weak_unique_reads"], "5")
+        self.assertEqual(col(self.run_main(base, *a, "--min-identity", "1.1")[3], "7")["weak_unique_reads"], "5")
+        self.assertEqual(col(self.run_main(base, *a, "--min-decline", "1.5")[3], "7")["call_status"], "poor_fit")
+        self.assertEqual(col(self.run_main(base, *a, "--min-breadth-ratio", "9")[3], "7")["call_status"], "poor_fit")
+        dup = base + [aln("dup", "7", 0, dm=20)]
+        self.assertEqual(col(self.run_main(dup, *a)[3], "7")["compatible_reads"], "5")
+        self.assertEqual(col(self.run_main(dup, *a, "--no-dedup")[3], "7")["compatible_reads"], "6")
+        lim = [aln(f"d{i}", "7", i * 60, dm=20, na=3) for i in range(5)]
+        self.assertEqual(col(self.run_main(lim, *a, "--max-alns", "2")[3], "7")["discriminatory_at_limit"], "5")
+        grp = [aln("g1", "1|x", 0, dm=20), aln("g2", "1|y", 60, dm=20)]
+        self.assertEqual(len(self.run_main(grp)[3]), 3)
+        self.assertEqual(len(self.run_main(grp, "--group-by-taxid")[3]), 2)
+
+    def test_overlap_and_fraction_options(self):
+        lines = [aln(f"s{i}", r, i * 20, nc=2) for i in range(30) for r in ("A", "B")]
+        lines += [aln(f"a{i}", "A", 700 + i * 5, dm=20) for i in range(30)]
+        lines += [aln(f"b{i}", "B", 700 + i * 5 + 1, dm=20) for i in range(30)]
+        a = ["--min-disc-reads", "20", "--min-disc-breadth", "0", "--min-disc-evenness", "0", "--min-window-ratio", "0",
+             "--min-decline", "0", "--min-breadth-ratio", "0"]
+        st = lambda *x: [r[ar.HEADER.index("call_status")] for r in self.run_main(lines, *a, *x)[3][1:]]
+        self.assertEqual(st(), ["confident", "confident"])
+        self.assertEqual(st("--max-overlap", "0.3"), ["ambiguous", "ambiguous"])
+        self.assertEqual(st("--min-disc-fraction", "0.6"), ["confident", "unresolved"])
+
+
+class DerivedTagTests(unittest.TestCase):
+    """Margins and best scores derived from the alignments when dm/dt are absent."""
+
+    @staticmethod
+    def one(ref, a, **tags):
+        f = ["r", 50, 0, 50, "+", ref, 1000, 0, 50, 50, 50, 0, f"AS:i:{a}"] + [f"{k}:i:{v}" for k, v in tags.items()]
+        return "\t".join(map(str, f)) + "\n"
+
+    def test_margin_is_top_minus_best_lower_score_of_another_reference(self):
+        lines = [self.one("A", 1000), self.one("B", 990), self.one("C", 800), self.one("A", 400)]
+        self.assertEqual(collect(lines, min_margin=10)[0]["A"].disc, 1)
+        self.assertEqual(collect(lines, min_margin=11)[0]["A"].weak, 1)
+
+    def test_alignment_without_score_is_not_compatible_when_others_have_one(self):
+        raw_no_as = "r\t50\t0\t50\t+\tB\t1000\t0\t50\t50\t50\t0\n"
+        refs, st = collect([self.one("A", 1000), raw_no_as])
+        self.assertEqual((set(refs), st["unique"]), ({"A"}, 1))
+
+    def test_taxid_units_use_dt_then_derived_margin(self):
+        two = [self.one("1|x", 1000), self.one("1|y", 1000)]
+        grp = lambda lines, m: collect(lines, group_by_taxid=True, min_margin=m)[0]["1"]
+        self.assertEqual(grp(two + [self.one("2", 990)], 10).disc, 1)
+        self.assertEqual(grp(two + [self.one("2", 990)], 11).weak, 1)
+        self.assertEqual(grp([self.one("1|x", 1000, dt=0), self.one("2", 990)], 1).weak, 1)    # dt 0 is a zero margin
+        self.assertEqual(grp([self.one("1|x", 1000, dt=-1)], 50).disc, 1)  # -1: no other taxid
+        self.assertEqual(grp([self.one("1|x", 1000, dt=30, dm=1)], 30).disc, 1)
+
+    def test_taxid_unit_keeps_lower_scoring_alignments_of_other_units_only(self):
+        refs, _ = collect([self.one("1|x", 1000), self.one("1|y", 600), self.one("2", 900)], group_by_taxid=True, min_margin=100)
+        self.assertEqual(refs["1"].disc, 1)
+        refs, _ = collect([self.one("1|x", 1000), self.one("1|y", 600), self.one("2", 901)], group_by_taxid=True, min_margin=100)
+        self.assertEqual(refs["1"].weak, 1)
+
+
+class SmallFunctionTests(unittest.TestCase):
+
+    def test_add_bin_edges(self):
+        ev = ar.RefEvidence(1000)
+        ev.add((0, 1000, 1000, 1000, 0, 0, 0), False)
+        ev.add((0, 1, 0, 1, 0, 0, 0), False)
+        ev.add((0, 20, 0, 20, 0, 0, 0), False)
+        self.assertEqual((ev.cbins[19], ev.cbins[10]), (1, 2))
+        self.assertEqual(sum(ev.cbins), 3)
+
+    def test_add_identity_accepts_length_one_and_rejects_negative(self):
+        ev = ar.RefEvidence(10)
+        ev.add_identity((0,) * 6 + (1, 0, 1))
+        ev.add_identity((0,) * 6 + (-5, 0, 1))
+        self.assertEqual((ev.dn, ev.dnm, ev.dalen, ev.dexact), (1, 1, 1, 0))
+
+    def test_identity_values(self):
+        mk = lambda alen, nm: (0,) * 6 + (alen, 0, nm)
+        self.assertEqual(ar.identity(mk(1, 1)), 0.0)
+        self.assertEqual(ar.identity(mk(-1, 1)), None)
+        self.assertEqual(ar.identity(mk(0, 0)), None)
+        self.assertEqual(ar.identity(mk(10, None)), None)
+        self.assertEqual(ar.identity((0, 0, 0, 0, 0, 0, 40, 0, 10)), 0.75)
+
+    def test_good_quality_without_query_length_skips_fraction(self):
+        a = lambda qlen, qspan: (0, 0, 0, 0, qlen, qspan, 50, 0, 0)
+        self.assertTrue(ar.good_quality(a(0, 0), 20, 0.5, 0.9))
+        self.assertFalse(ar.good_quality(a(1, 0), 20, 0.5, 0.9))
+        self.assertTrue(ar.good_quality(a(1, 1), 20, 0.5, 0.9))
+        self.assertFalse(ar.good_quality(a(100, 49), 20, 0.5, 0.9))
+
+    def test_evenness_of_two_reads(self):
+        self.assertAlmostEqual(ar.evenness([1, 1] + [0] * 18), math.log(2) / math.log(20))
+        self.assertEqual(ar.evenness([1] + [0] * 19), 0.0)
+
+    def test_edit_distance_decline_counts_decreases_of_one(self):
+        self.assertEqual(ar.edit_distance_decline([0, 1, 0, 0]), 0.5)
+        self.assertEqual(ar.edit_distance_decline([5, 5, 5, 5]), None)
+
+    def test_window_ratio_rounds_windows_up(self):
+        self.assertAlmostEqual(ar.window_ratio(0.5, 1500, 2), 0.5 / 0.75)
+
+    def test_spatial_single_subwindow(self):
+        self.assertEqual(ar.spatial({0: 1}, 1, 1), (1.0, 1.0))
+
+    def test_jaccard_without_shared_or_any_reads_is_zero(self):
+        ev = lambda c: types.SimpleNamespace(compat=c, co={})
+        self.assertEqual(ar.jaccard({"a": ev(2), "b": ev(2)}, "a", "b"), 0.0)
+        self.assertEqual(ar.jaccard({"a": ev(0), "b": ev(0)}, "a", "b"), 0.0)
+
+    def test_call_picks_top_by_discriminatory_reads(self):
+        ev = lambda d, c: types.SimpleNamespace(disc=d, compat=c, co={}, limit=0)
+        refs = {"A": ev(5, 200), "B": ev(10, 10)}
+        m = {r: dict(breadth_ratio=None, decline=None) for r in refs}
+        c = ar.call(refs, m, ["A", "B"], 1)
+        self.assertEqual((c["A"][1], c["B"][1]), ("unresolved", "confident"))
+
+    def test_table_columns_with_weak_reads_and_sort_by_discriminatory_first(self):
+        lines = [aln(f"a{i}", "A", i * 60, dm=20) for i in range(2)]
+        lines += [aln(f"b{i}", "B", i * 60, dm=20) for i in range(3)] + [aln("bw", "B", 600, dm=1)]
+        lines += [aln(f"s{i}", r, 700 + i * 60, nc=2) for i in range(3) for r in ("B", "C")]
+        lines += [aln(f"c{i}", "C", 100 + i * 60, dm=20) for i in range(1)]
+        out = io.StringIO()
+        ar.write_table(collect(lines)[0], out, {}, 1, 0, 0)
+        rows = [l.split("\t") for l in out.getvalue().splitlines()[1:]]
+        self.assertEqual([r[:8] for r in rows], [["B", "NA", "1000", "7", "3", "1", "3", "0"],
+                                                 ["A", "NA", "1000", "2", "2", "0", "0", "0"],
+                                                 ["C", "NA", "1000", "4", "1", "0", "3", "0"]])
+
+    def test_main_without_arguments_fails(self):
+        for argv in ([], ["--PAF", "x"], ["--output", "y"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                ar.main(argv)
+
+
+class MainDefaultsTests(unittest.TestCase):
+    """Default thresholds of the command line, each tested on both sides."""
+
+    def table(self, lines, *args):
+        d = tempfile.mkdtemp()
+        paf, out = os.path.join(d, "in.paf"), os.path.join(d, "out.tsv")
+        with open(paf, "w") as fh:
+            fh.writelines(lines)
+        with contextlib.redirect_stdout(io.StringIO()):
+            ar.main(["--PAF", paf, "--output", out, *args])
+        with open(out) as fh:
+            rows = [l.rstrip("\n").split("\t") for l in fh]
+        return {r[0]: dict(zip(rows[0], r)) for r in rows[1:]}
+
+    def test_quality_and_margin_defaults(self):
+        lines = [aln("m9", "A", 0, dm=9), aln("m10", "A", 100, dm=10), aln("l19", "A", 200, 219, dm=20, qlen=19),
+                 aln("l20", "A", 300, 320, dm=20, qlen=20), aln("f", "A", 400, 440, dm=20, qlen=100),
+                 aln("i", "A", 500, NM=10, dm=20), aln("n20", "A", 600, dm=20, na=20), aln("n21", "A", 700, dm=20, na=21)]
+        r = self.table(lines)["A"]
+        self.assertEqual((r["discriminatory_reads"], r["weak_unique_reads"], r["discriminatory_at_limit"]), ("4", "4", "1"))
+
+    def test_credibility_defaults(self):
+        tiled = lambda n, **k: [aln(f"d{i}", "A", i * 50, dm=20, **k) for i in range(n)]
+        self.assertEqual(self.table(tiled(20))["A"]["credible"], "yes")
+        self.assertEqual(self.table(tiled(19))["A"]["reason"], "few_discriminatory_reads")
+        self.assertEqual(self.table(tiled(20))["A"]["call_status"], "confident")
+
+    def test_clustered_reads_defaults(self):
+        lines = [aln(f"d{i}", "A", i, dm=20, ref_len=10000) for i in range(20)]
+        r = self.table(lines)["A"]
+        self.assertEqual(r["reason"], "low_discriminatory_breadth;uneven_discriminatory_coverage;clustered_discriminatory_reads")
+        r = self.table(lines, "--min-disc-breadth", "0", "--min-disc-evenness", "0", "--min-window-ratio", "0")["A"]
+        self.assertEqual((r["credible"], r["call_status"]), ("yes", "poor_fit"))
+        self.assertIn("breadth_ratio<0.5", r["call_reason"])
+
+    def test_decline_and_breadth_ratio_defaults(self):
+        lines = [aln(f"d{i}", "A", i * 50, dm=20, NM=2 * (i % 2), ref_len=1500) for i in range(20)]
+        r = self.table(lines)["A"]
+        self.assertEqual((r["call_status"], r["call_reason"]), ("poor_fit", "edit_distance_decline<0.9"))
+        r = self.table([aln(f"d{i}", "A", i * 50, dm=20, ref_len=1500) for i in range(20)])["A"]
+        self.assertEqual(r["call_status"], "confident")
+
+    def test_overlap_and_fraction_defaults(self):
+        shared = [aln(f"s{i}", r, i * 15, nc=2) for i in range(60) for r in ("A", "B")]
+        own = [aln(f"{r}{i}", r, 700 + i * 12, dm=20) for i in range(20) for r in ("A", "B")]
+        t = self.table(shared + own, "--min-breadth-ratio", "0")
+        self.assertEqual((t["A"]["call_status"], t["B"]["call_status"]), ("ambiguous", "ambiguous"))
+        big = [aln(f"s{i}", r, i * 10, nc=2, ref_len=100000) for i in range(500) for r in ("A", "B")]
+        big += [aln(f"{r}{i}", r, 5000 + i * 5000, dm=20, ref_len=100000) for i in range(20) for r in ("A", "B")]
+        t = self.table(big, "--min-disc-breadth", "0", "--min-breadth-ratio", "0", "--max-overlap", "1")
+        self.assertEqual((t["A"]["call_status"], t["B"]["call_status"]), ("confident", "unresolved"))
+
+
+class CollectDefaultsTests(unittest.TestCase):
+
+    def test_collect_defaults(self):
+        lines = [aln("m9", "A", 0, dm=9), aln("m10", "A", 100, dm=10), aln("f", "A", 200, 240, dm=20, qlen=100),
+                 aln("i", "A", 300, NM=10, dm=20), aln("n20", "A", 400, dm=20, na=20), aln("n21", "A", 500, dm=20, na=21)]
+        ev = collect(lines)[0]["A"]
+        self.assertEqual((ev.disc, ev.weak, ev.limit), (3, 3, 1))
+
+    def test_dedup_key_uses_start_and_end_separately(self):
+        lines = [aln("a", "A", 0, 50), aln("b", "A", 0, 60), aln("c", "A", 10, 60), aln("d", "A", 10, 50)]
+        self.assertEqual(collect(lines)[1]["duplicates"], 0)
+
+    def test_tied_alignments_on_one_reference_count_once_and_link_both_ways(self):
+        lines = [aln("r", "A", 0, nc=2), aln("r", "A", 100, nc=2), aln("r", "B", 0, nc=2)]
+        refs, _ = collect(lines)
+        self.assertEqual((refs["A"].compat, refs["B"].compat, refs["A"].co, refs["B"].co), (1, 1, {"B": 1}, {"A": 1}))
+        self.assertEqual((refs["A"].cdiff, refs["A"].cbins[:3]), ({0: 1, 50: -1, 100: 1, 150: -1}, [1, 0, 1]))
 
 
 if __name__ == "__main__":
