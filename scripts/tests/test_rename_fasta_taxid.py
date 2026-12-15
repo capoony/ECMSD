@@ -77,6 +77,11 @@ class MainTests(unittest.TestCase):
         with open(out_fh.name) as f:
             self.assertEqual(f.read(), ">100\nACGT\n>200\nTTTT\n")
 
+    def test_text_before_the_first_header_is_kept(self):
+        out = io.StringIO()
+        rft.rename_fasta(io.StringIO("; comment\n>seqA\nAC\n"), out, {"seqA": "1"})
+        self.assertEqual(out.getvalue(), "; comment\n>1\nAC\n")
+
 
 if __name__ == "__main__":
     unittest.main()
