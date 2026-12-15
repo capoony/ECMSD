@@ -648,6 +648,12 @@ class MainTests(unittest.TestCase):
         self.assertEqual(len(self.run_main(grp)[3]), 3)
         self.assertEqual(len(self.run_main(grp, "--group-by-taxid")[3]), 2)
 
+    def test_min_disc_breadth_default_is_5_percent(self):
+        a = ["--min-disc-reads", "1", "--min-disc-evenness", "0", "--min-window-ratio", "0"]
+        for ref_len, credible in ((1100, "no"), (1000, "yes"), (900, "yes")):  # 4.5, 5.0, 5.6 % covered
+            rows = self.run_main([aln("d", "7", 0, dm=20, ref_len=ref_len)], *a)[3]
+            self.assertEqual(rows[1][rows[0].index("credible")], credible, ref_len)
+
     def test_overlap_and_fraction_options(self):
         lines = [aln(f"s{i}", r, i * 20, nc=2) for i in range(30) for r in ("A", "B")]
         lines += [aln(f"a{i}", "A", 700 + i * 5, dm=20) for i in range(30)]
