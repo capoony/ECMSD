@@ -2,6 +2,34 @@
 
 ---
 
+## Unreleased — Reference evidence and species calls
+
+### Added
+
+- **Species calls**: new `Mito_calls.txt` (`scripts/call_species.py`) gives one row per call with a status and reason, plus a sample verdict printed at the end of the run. The statuses are `confident`, `ambiguous` (references whose reads cannot be told apart, reported as one group), `unresolved` (presence can be neither confirmed nor ruled out), `poor_fit` (a relative of the source, not the source) and `low_evidence`. The proportions plot, the summary tables and the alignment plots show the status. The thresholds are `--min-decline`, `--min-breadth-ratio`, `--max-overlap` and `--min-disc-fraction`
+- **Reference evidence**: `scripts/assess_references.py` writes `Mito_reference_evidence.txt`. It splits reads into compatible (best `AS`, ties included) and discriminatory (the only best reference by a clear margin), and gives counts, breadth, evenness, spatial spread, identity, the HOPS edit-distance decline and duplicate fraction (PCR duplicates are counted once; `--no-dedup` turns this off). Only credible references are reported. A reference is credible when it passes `--min-disc-reads`, `--min-disc-breadth`, `--min-disc-evenness`, `--min-disc-window-ratio` and `--min-aln-len`
+- **Read assignment**: a read compatible with several credible references is split between them by their discriminatory reads (column `Weight` in `Mito_summary.txt`). New column `fraction_of_all_reads` of the sample (`--total-reads`, or counted from the input)
+- **Database management**: `--update-db` rebuilds against a newer RefSeq release in a staging folder and swaps it in. `--extend-db --accessions FILE | --fasta FASTA` adds mitogenomes missing from RefSeq (e.g. haplotypes), checked against the taxonomy and masked. Several references of one taxid are counted as one unit (`--group-by-taxid`). `db_info.txt` records the version of every part of the database
+- **Mapping options**: `--seed-k`, `--seed-w`, `--min-chain-score`, `--max-alns`, `--keep-all-alignments`
+- **`shell/install.sh`**: `-p/--prefix PATH` installs into a new conda environment; `-h/--help`
+
+### Changed
+
+- **Mapping**: one minimap2 pass that keeps secondary alignments (`-x sr -k 17 -w 7 -n 1 -m 20 -s 20 -c --secondary=yes -N 20`), piped straight into best-alignment selection. Every best-scoring alignment of a read is kept, by `AS` and not by MAPQ. Reads down to about 20 bp now map. Coverage uses all compatible alignments
+- **Defaults**: `-q/--mapping_quality` is 0 (was 20), which kept correct reads that are ambiguous between related mitogenomes. `--cov-threshold` is 10% (was 5%). The call statuses, not this threshold, keep wrong calls out: on a 33-scenario benchmark, 25% lowered recall from 0.96 to 0.85 with no fewer wrong calls
+- **`--force-rebuild`** on a complete database uses the staged update, so the old database stays usable until the swap
+- **Performance**: `Mito.paf.gz` is read one read at a time and the full alignment PAF is no longer written. `LinkTaxonomy.py` no longer holds every read in memory (about 4.5 GB for 10 M mitochondrial reads before). On a 1 M-read sample, mapping and selection take about 55 s instead of about 5 min
+- **Internal scripts**: `LinkTaxonomy.py` requires `--Evidence`; its `--MapQuality` and the unused options of `select_best_alignments.py` and `renameFASTA_taxid.py` are gone
+
+### Fixed
+
+- **`shell/MakeRef.sh`**: no longer activates a hard-coded conda environment, which broke database builds on every other machine
+- **Release versions**: the release tag pointed at the commit before the version sync, so tagged releases (and the Bioconda build) reported the previous version in `ECMSD --version`
+
+> NOTE: Results differ from v1.3.3: mapping, read assignment and the default thresholds changed. Databases built with v1.3.3 work without a rebuild.
+
+---
+
 ## v1.3.3 — Audit fixes (2026-10-25)
 
 ### Changed
@@ -20,7 +48,7 @@
 - **`ECMSD.sh`**: option values (`-x`, `-u`, `-q`, `-n`, `-t`) and missing option values are checked before mapping instead of failing after hours of compute
 - **`scripts/LinkTaxonomy.py`**: an unknown `--TaxonomicHierarchy` rank now exits with an error instead of falling back to species
 - **`scripts/coverage.py`**: reads with the same name (paired mates) on one reference were deduplicated to one, undercounting breadth; the dedupe key now includes start and end
-- **`TestData/shell.sh`**: replaced the removed `--binsize` and `--RMUS-threshold` options with `--cov-threshold 10 --top-n 25`
+- **`tests/full/shell.sh`**: replaced the removed `--binsize` and `--RMUS-threshold` options with `--cov-threshold 10 --top-n 25`
 - **`shell/MakeRef.sh`**: the taxdump is extracted into `NCBI_taxdump.tmp/` and moved into place, so a killed extraction no longer leaves a truncated `names.dmp`
 - **`.github/workflows/auto-tag.yml`**: commit author name, email and tag are passed through `env:` instead of being interpolated into shell commands
 - **`ECMSD.sh`**: the "no references passed" warning said plots were skipped although both R scripts still run; it now says plots will be empty
@@ -51,7 +79,7 @@
 ### Added
 
 - **`scripts/tests/`**: unit tests for `LinkTaxonomy.py` and `renameFASTA_taxid.py` (stdlib `unittest`, no new dependency). Covers PAF alignment-score parsing, coverage-threshold filtering, mapping-quality filtering, taxonomy-path tracing, the taxonomic rank walk-up fallback, and FASTA header rename/dedup-by-taxid
-- **`TestData/test_no_hits_above_threshold.sh`**: regression script for the zero-references-pass-threshold fix below. Runs the pipeline with an unreachable `--cov-threshold` and asserts a clean exit plus header-only summary tables
+- **`tests/no_hits_above_threshold/test_no_hits_above_threshold.sh`**: regression script for the zero-references-pass-threshold fix below. Runs the pipeline with an unreachable `--cov-threshold` and asserts a clean exit plus header-only summary tables
 
 ### Changed
 

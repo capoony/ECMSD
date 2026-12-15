@@ -12,10 +12,11 @@ suppressPackageStartupMessages({
 #   3  Path to the ref_summary file (Mito_summary.ref_summary.txt)
 #   4  Top-N references to plot (default: 100)
 #   5  Taxonomic rank requested with -x (default: species)
+#   6  Mito_calls.txt of call_species.py (optional): call status in the subtitle
 # ---------------------------------------------------------------------------
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 3) {
-  stop("Usage: Rscript plot_paf_alignments.R <output_dir> <paf_file> <ref_summary_file> [top_n] [rank]")
+  stop("Usage: Rscript plot_paf_alignments.R <output_dir> <paf_file> <ref_summary_file> [top_n] [rank] [calls_file]")
 }
 
 out_dir <- args[1]
@@ -24,6 +25,40 @@ ref_summary <- args[3]
 top_n <- if (length(args) >= 4) as.integer(args[4]) else 25L
 # `ECMSD.sh` passes -x through verbatim; LinkTaxonomy.py lowercases it
 rank <- if (length(args) >= 5 && nchar(args[5]) > 0) tolower(args[5]) else "species"
+
+calls_file <- if (length(args) >= 6) args[6] else ""
+
+# Call status per reference unit: the unit is the taxid when references are grouped
+# by taxid, else the reference name, so both are looked up.
+unit_status <- character(0)
+if (nchar(calls_file) > 0 && file.exists(calls_file)) {
+  call_lines <- grep("^#", readLines(calls_file), value = TRUE, invert = TRUE)
+  calls <- read.delim(text = call_lines, sep = "\t", colClasses = "character", quote = "")
+  for (i in seq_len(nrow(calls))) {
+    for (u in strsplit(calls$taxids[i], ",", fixed = TRUE)[[1]]) unit_status[u] <- calls$status[i]
+  }
+}
+# Share of the assigned (weighted) reads per reference unit, from the per-read summary
+# next to the ref_summary; the same numbers as the proportions plot.
+unit_share <- numeric(0)
+summary_file <- sub("\\.ref_summary\\.txt$", ".txt", ref_summary)
+if (file.exists(summary_file)) {
+  s <- fread(summary_file, sep = "\t", colClasses = list(character = "TaxID"))
+  if (!"Weight" %in% names(s)) s[, Weight := 1]
+  s <- s[, .(w = sum(Weight)), by = TaxID]
+  unit_share <- setNames(s$w / sum(s$w), s$TaxID)
+}
+share_of <- function(ref_name, taxid) {
+  v <- unit_share[c(ref_name, as.character(taxid))]
+  v <- v[!is.na(v)]
+  if (length(v) == 0) NA_real_ else v[[1]]
+}
+
+status_of <- function(ref_name, taxid) {
+  s <- unit_status[c(ref_name, as.character(taxid))]
+  s <- s[!is.na(s)]
+  if (length(s) == 0) NA_character_ else s[[1]]
+}
 
 plot_dir <- file.path(out_dir, "mapping", "alignment_plots")
 dir.create(plot_dir, showWarnings = FALSE, recursive = TRUE)
@@ -38,7 +73,10 @@ ref_tbl <- read.table(ref_summary,
 )
 ref_tbl <- ref_tbl[!is.na(ref_tbl$taxon_name) & ref_tbl$taxon_name != "NA", ]
 
-# Take the top-N references by read count
+# Rank by fit first (a poor_fit reference never ranks in front of a better-fitting one),
+# then by read count as in the ref_summary (order() is stable).
+ref_tbl <- ref_tbl[order(mapply(function(r, t) identical(status_of(r, t), "poor_fit"),
+                                ref_tbl$ref_name, ref_tbl$taxid)), ]
 top_refs <- head(ref_tbl, top_n)
 
 cat(sprintf("Plotting alignments for %d references...\n", nrow(top_refs)))
@@ -126,6 +164,7 @@ for (i in seq_len(nrow(top_refs))) {
   taxid <- top_refs$taxid[i]
   taxon_name <- top_refs$taxon_name[i]
   read_count <- top_refs$read_count[i]
+  status <- status_of(ref_name, taxid)
 
   # `taxon_name` is the label LinkTaxonomy.py wrote for the rank the user asked
   # for with -x, already walked up to the next populated coarser rank, so it is
@@ -171,11 +210,19 @@ for (i in seq_len(nrow(top_refs))) {
       # Per-position depth (also used below to compute breadth-of-coverage %)
       depth_df <- compute_depth(paf_sub)
       coverage_pct <- 100 * sum(depth_df$depth > 0) / ref_len_val
+      share <- share_of(ref_name, taxid)
+      rest <- sprintf("%sRank %d  |  %d compatible reads%s  |  %.1f%% coverage",
+                      if (is.na(status)) "" else "  |  ", i, read_count,
+                      if (is.na(share)) "" else sprintf(" (%.1f%% of assigned reads)", 100 * share),
+                      coverage_pct)
 
+      # Ambiguous and unresolved calls are drawn grey: the reads do not single this reference out
+      faded <- status %in% c("ambiguous", "unresolved")
       # --- Panel 1: alignment coverage (breadth) — rectangle per alignment ---
       p_cov <- ggplot(paf_sub) +
         geom_rect(aes(xmin = tstart, xmax = tend, ymin = 0, ymax = 1),
-          fill = "black", alpha = 0.3, colour = NA
+          fill = if (faded) "grey80" else "black",
+          alpha = if (faded) 1 else 0.3, colour = NA
         ) +
         scale_x_continuous(
           limits = c(0, ref_len_val),
@@ -183,10 +230,8 @@ for (i in seq_len(nrow(top_refs))) {
         ) +
         labs(
           title = sprintf("%s  [taxID: %s]", gsub("_", " ", display_name), taxid),
-          subtitle = sprintf(
-            "Rank %d  |  %d mapped reads  |  %.1f%% coverage",
-            i, read_count, coverage_pct
-          ),
+          # the status word is left blank here and drawn in colour on top (below)
+          subtitle = if (is.na(status)) rest else bquote("Call: " * phantom(bold(.(status))) * .(rest)),
           x = "Reference position (bp)", y = "Coverage"
         ) +
         theme_bw(base_size = 20) +
@@ -200,7 +245,8 @@ for (i in seq_len(nrow(top_refs))) {
       # --- Panel 2: sequencing depth (log scale so low-depth regions
       # remain visible next to high peaks; log1p handles depth == 0) ---
       p_depth <- ggplot(depth_df, aes(x = pos, y = depth)) +
-        geom_area(fill = "black", alpha = 0.7) +
+        geom_area(fill = if (faded) "grey80" else "black",
+          alpha = if (faded) 1 else 0.7) +
         scale_x_continuous(
           limits = c(0, ref_len_val),
           labels = function(x) paste0(round(x / 1e3, 1), " kb")
@@ -210,11 +256,22 @@ for (i in seq_len(nrow(top_refs))) {
           breaks = log_depth_breaks(max(depth_df$depth, na.rm = TRUE)),
           labels = scales::label_comma()
         ) +
-        labs(x = "Reference position (bp)", y = "Depth (×, log scale)") +
+        labs(x = "Reference position (bp)", y = "Depth (reads, log scale)") +
         theme_bw(base_size = 20)
 
       png(png_path, width = 1800, height = 1050, res = 150)
       g1 <- ggplotGrob(p_cov)
+      if (!is.na(status)) {
+        # Only the status word in colour: overlay a subtitle that is blank except for it
+        # (ggplot2 colours a whole subtitle; ggtext would add a dependency)
+        g_col <- ggplotGrob(p_cov +
+          labs(subtitle = bquote(phantom("Call: ") * bold(.(status)) * phantom(.(rest)))) +
+          theme(plot.subtitle = element_text(size = 16,
+            colour = if (status == "confident") "#007A33" else "#C00000")))
+        k <- which(g1$layout$name == "subtitle")
+        g1 <- gtable::gtable_add_grob(g1, g_col$grobs[[k]], t = g1$layout$t[k], l = g1$layout$l[k],
+                                      b = g1$layout$b[k], r = g1$layout$r[k], name = "status")
+      }
       g2 <- ggplotGrob(p_depth)
       # Equalise column widths so plot boxes align on the x-axis
       max_widths <- grid::unit.pmax(g1$widths, g2$widths)

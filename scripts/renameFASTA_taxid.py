@@ -1,39 +1,15 @@
-import sys
-import os
-from collections import defaultdict as d
-from optparse import OptionParser
-
+"""Rename the headers of the RefSeq mitogenome FASTA to their taxid (see rename_fasta)."""
 # Author: Martin Kapun
+import argparse
+import os
+import sys
 
-#########################################################   HELP   #########################################################################
-usage = "python %prog --input file --output file "
-parser = OptionParser(usage=usage)
-
-#########################################################   CODE   #########################################################################
-
-parser.add_option("--input", dest="IN", help="Input file")
-parser.add_option("--Taxid", dest="TX", help="")
-parser.add_option("--output", dest="OUT", help="Output file")
-
-(options, args) = parser.parse_args()
-
-
-def load_data(x):
-    ''' import data either from a gzipped or or uncrompessed file or from STDIN'''
-    # if no file is given, read from STDIN
-    import gzip
-    if x == "-":
-        y = sys.stdin
-    elif x.endswith(".gz"):
-        y = gzip.open(x, "rt", encoding="latin-1")
-    else:
-        y = open(x, "r", encoding="latin-1")
-    return y
+from common import opener
 
 
 def load_taxid_dict(fh):
     """Parse a tab-separated name<tab>taxid stream into a name->taxid dict."""
-    taxid_dict = d(str)
+    taxid_dict = {}
     for l in fh:
         name, taxid = l.rstrip().split("\t")
         taxid_dict[name] = taxid
@@ -63,24 +39,20 @@ def rename_fasta(in_fh, out_fh, taxid_dict):
             out_fh.write(line)
 
 
-def run():
-    if not options.IN or not options.OUT or not options.TX:
-        parser.print_help()
-        sys.exit(1)
-
-    if not os.path.isfile(options.IN):
-        print(f"Error: Input file {options.IN} does not exist.")
-        sys.exit(1)
-    if not os.path.isfile(options.TX):
-        print(f"Error: Taxid file {options.TX} does not exist.")
-        sys.exit(1)
-
-    with load_data(options.TX) as tx_fh:
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--input", required=True, help="Input FASTA (plain or gzipped)")
+    p.add_argument("--Taxid", required=True, help="accession<tab>taxid table")
+    p.add_argument("--output", required=True, help="Output file")
+    a = p.parse_args(argv)
+    for path, what in ((a.input, "Input"), (a.Taxid, "Taxid")):
+        if not os.path.isfile(path):
+            sys.exit(f"Error: {what} file {path} does not exist.")
+    with opener(a.Taxid, "rt", "latin-1") as tx_fh:
         taxid_dict = load_taxid_dict(tx_fh)
-
-    with load_data(options.IN) as f, open(options.OUT, "wt") as o:
+    with opener(a.input, "rt", "latin-1") as f, open(a.output, "wt") as o:
         rename_fasta(f, o, taxid_dict)
 
 
 if __name__ == "__main__":
-    run()
+    main()

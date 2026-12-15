@@ -8,12 +8,15 @@ suppressPackageStartupMessages({
 # Parse arguments
 args <- commandArgs(trailingOnly = TRUE)
 if (length(args) < 2) {
-  stop("Usage: Rscript process_files.R <OutputDir> <TaxonColumn> [<Prefix>]")
+  stop("Usage: Rscript process_files.R <OutputDir> <TaxonColumn> [<Prefix>] [<TotalReads>]")
 }
 
 Output <- args[1]
 Taxon <- args[2]
 Prefix <- if (length(args) >= 3 && nchar(args[3]) > 0) paste0(args[3], "_") else ""
+
+# Total input reads (optional); NA when unknown
+TotalInput <- if (length(args) >= 4 && grepl("^[0-9]+$", args[4])) as.numeric(args[4]) else NA_real_
 
 # Create output directory if it doesn't exist
 if (!dir.exists(file.path(Output, "mapping"))) {
@@ -29,11 +32,17 @@ if (!file.exists(summary_file)) {
 
 data <- as.data.frame(data.table::fread(summary_file, sep = "\t", header = TRUE))
 
-# Keep only primary alignments (MappingQuality > 0; secondaries always have MQ=0
-# in minimap2) and deduplicate so each read is counted exactly once.
+# Mito_summary.txt holds one row per read and assigned reference. A read shared by
+# several credible references has one row per reference, and Weight is its share
+# (their discriminatory reads / the sum); the weights of a read sum to 1.
+# MappingQuality is NOT used to drop rows here: reads that map equally well to
+# closely related mitogenomes have MAPQ 0 and must still be counted.
+# Files without Weight (older versions) count every read once.
+if (!("Weight" %in% names(data))) {
+  data <- data %>% distinct(SeqID, .keep_all = TRUE) %>% mutate(Weight = 1)
+}
 data <- data %>%
-  filter(MappingQuality > 0) %>%
-  distinct(SeqID, .keep_all = TRUE)
+  distinct(SeqID, TaxID, .keep_all = TRUE)
 
 # ---------------------------------------------------------------------------
 # Resolve the requested rank.
@@ -93,9 +102,9 @@ data[[Taxon]] <- resolved
 
 # Summarize read counts by taxon and length
 data_sub <- data %>%
-  select(!!sym(Taxon), Length) %>%
+  select(!!sym(Taxon), Length, Weight) %>%
   group_by(!!sym(Taxon), Length) %>%
-  summarise(TotalReads = n(), .groups = "drop") %>%
+  summarise(TotalReads = round(sum(Weight), 2), .groups = "drop") %>%
   arrange(desc(TotalReads))
 
 # Save summarized table
@@ -104,6 +113,33 @@ write.table(
   file = file.path(Output, "mapping", paste0(Prefix, "Mito_summary_", Taxon, ".txt")),
   sep = "\t", row.names = FALSE, quote = FALSE
 )
+
+# Call status per taxon from Mito_calls.txt (call_species.py). Calls are made per
+# reference unit (TaxID of Mito_summary.txt); a taxon of a coarser rank whose units
+# have different statuses is "mixed". Older outputs without the file get no status.
+calls_file <- file.path(Output, "mapping", paste0(Prefix, "Mito_calls.txt"))
+verdict <- NULL
+taxon_status <- NULL
+if (file.exists(calls_file)) {
+  call_lines <- readLines(calls_file)
+  verdict <- sub("^# sample: ", "", grep("^# sample: ", call_lines, value = TRUE))
+  calls <- read.delim(text = grep("^#", call_lines, value = TRUE, invert = TRUE),
+                      sep = "\t", colClasses = "character", quote = "")
+  unit_status <- calls %>%
+    select(taxids, status) %>%
+    separate_rows(taxids, sep = ",") %>%
+    distinct(taxids, .keep_all = TRUE)
+  taxon_status <- data %>%
+    distinct(TaxID, !!sym(Taxon)) %>%
+    mutate(TaxID = as.character(TaxID)) %>%
+    left_join(unit_status, by = c("TaxID" = "taxids")) %>%
+    group_by(!!sym(Taxon)) %>%
+    summarise(status = if (n_distinct(status) == 1) first(status) else "mixed", .groups = "drop")
+}
+
+# Fixed colours, so a status looks the same in every sample and plot; confident green, poor_fit red
+status_colours <- c(confident = "#007A33", ambiguous = "#E69F00", unresolved = "#56B4E9", poor_fit = "#C00000",
+                    low_evidence = "#D9D9D9", mixed = "#CC79A7")
 
 print("Identifying top 10 taxa by total reads...")
 
@@ -123,10 +159,24 @@ no_data <- length(top_taxa_names) == 0 || nrow(top_taxa) == 0
 if (no_data) {
   message("No taxa found — check input data or filtering conditions. Skipping plots.")
 } else {
-  # Plot histogram of read lengths for top 10 taxa
-  p1 <- ggplot(top_taxa, aes(x = Length, y = TotalReads, color = !!sym(Taxon))) +
-    geom_col(width = 1) +
-    facet_wrap(as.formula(paste("~", Taxon)), scales = "free_y") +
+  # Facet titles carry the call status on a second line, e.g. "Drosophila_simulans\n(poor_fit)";
+  # on one line, long names were cut off by the facet width
+  facet_label <- function(x) {
+    if (is.null(taxon_status)) return(x)
+    st <- taxon_status$status[match(x, as.character(taxon_status[[Taxon]]))]
+    ifelse(is.na(st), x, paste0(x, "\n(", st, ")"))
+  }
+  # Plot histogram of read lengths for top 10 taxa, bars filled by call status when known
+  if (is.null(taxon_status)) {
+    p1 <- ggplot(top_taxa, aes(x = Length, y = TotalReads, color = !!sym(Taxon))) + geom_col(width = 1)
+  } else {
+    top_taxa$status <- taxon_status$status[match(as.character(top_taxa[[Taxon]]), as.character(taxon_status[[Taxon]]))]
+    p1 <- ggplot(top_taxa, aes(x = Length, y = TotalReads, fill = status)) +
+      geom_col(width = 1) +
+      scale_fill_manual(values = status_colours, drop = TRUE, name = "Call status")
+  }
+  p1 <- p1 +
+    facet_wrap(as.formula(paste("~", Taxon)), scales = "free_y", labeller = as_labeller(facet_label)) +
     labs(title = "Top 10 Taxa by Read Length", x = "Read Length", y = "Total Reads") +
     theme_bw() +
     theme(axis.text.x = element_text(angle = 45, hjust = 1))
@@ -143,9 +193,17 @@ print("Calculating proportions per taxon...")
 data_sub2 <- data_sub %>%
   group_by(!!sym(Taxon)) %>%
   summarise(TotalReads = sum(TotalReads), .groups = "drop") %>%
-  mutate(Proportion = TotalReads / sum(TotalReads)) %>%
+  mutate(Proportion = TotalReads / sum(TotalReads),
+         FractionOfAllReads = TotalReads / TotalInput) %>%
   arrange(desc(TotalReads)) %>%
   mutate(!!Taxon := factor(!!sym(Taxon), levels = !!sym(Taxon)))
+
+if (!is.null(taxon_status)) {
+  data_sub2 <- data_sub2 %>%
+    mutate(!!Taxon := as.character(!!sym(Taxon))) %>%
+    left_join(taxon_status %>% mutate(!!Taxon := as.character(!!sym(Taxon))), by = Taxon) %>%
+    mutate(!!Taxon := factor(!!sym(Taxon), levels = !!sym(Taxon)))
+}
 
 # Save proportions table
 write.table(
@@ -157,10 +215,32 @@ write.table(
 if (!no_data) {
   # Plot proportions
   p2 <- ggplot(data_sub2, aes(x = !!sym(Taxon), y = Proportion)) +
-    geom_col() +
     labs(title = "Proportion of Reads per Taxon", x = Taxon, y = "Proportion of Reads") +
     theme_bw() +
     theme(axis.text.x = element_text(angle = 45, hjust = 1))
+  if ("status" %in% names(data_sub2)) {
+    p2 <- p2 +
+      geom_col(aes(fill = status), colour = "grey30", linewidth = 0.2) +
+      scale_fill_manual(values = status_colours, drop = TRUE, name = "Call status") +
+      theme(plot.subtitle = element_text(size = 11))
+    # "Sample:" black, the first clause of the verdict bold (green if all confident, else red),
+    # the rest of the verdict plain black above the caption. ggplot2 colours a whole subtitle,
+    # so the bold clause is a coloured overlay on a phantom copy (ggtext would add a dependency).
+    head <- sub("[:,;].*$", "", verdict)
+    tail <- trimws(sub("^[^:,;]*[:,;]?", "", verdict))
+    p2 <- p2 +
+      labs(subtitle = bquote("Sample: " * phantom(bold(.(head)))),
+           caption = if (nzchar(tail)) paste(strwrap(tail, width = 100), collapse = "\n"))
+    g2 <- ggplotGrob(p2)
+    g_col <- ggplotGrob(p2 + labs(subtitle = bquote(phantom("Sample: ") * bold(.(head)))) +
+      theme(plot.subtitle = element_text(size = 11,
+              colour = if (isTRUE(verdict == "all calls confident")) "#007A33" else "#C00000")))
+    k <- which(g2$layout$name == "subtitle")
+    p2 <- gtable::gtable_add_grob(g2, g_col$grobs[[k]], t = g2$layout$t[k], l = g2$layout$l[k],
+                                  b = g2$layout$b[k], r = g2$layout$r[k], name = "status")
+  } else {
+    p2 <- p2 + geom_col()
+  }
 
   ggsave(
     filename = file.path(Output, "mapping", paste0(Prefix, "Mito_summary_", Taxon, "_Proportions.png")),

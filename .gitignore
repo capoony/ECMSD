@@ -1,5 +1,5 @@
 data/
-TestOutput/
+TestOut/
 #shell/kraken2.sh
 #shell/trim.sh
 scripts/conda_env
@@ -8,3 +8,4 @@ scripts/logs/
 shell/ECMSD_old.sh
 .DS_Store
 __pycache__/
+TestOutput*/
