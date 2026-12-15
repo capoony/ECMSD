@@ -1,4 +1,7 @@
+import contextlib
+import io
 import os
+import pathlib
 import sys
 import tempfile
 import types
@@ -169,6 +172,108 @@ class FallbackLabelTests(unittest.TestCase):
     def test_unknown_rank_exits(self):
         with self.assertRaises(SystemExit):
             lt.run(types.SimpleNamespace(TaxonomicHierarchy="bogus"))
+
+    def test_walks_up_to_the_root_label(self):
+        path = ["Eukaryota"] + ["NA"] * 8
+        self.assertEqual(lt.fallback_label(path, "species"), "Eukaryota")
+
+
+class ParsingEdgeTests(unittest.TestCase):
+
+    def test_coverage_line_needs_five_columns_and_extra_columns_are_fine(self):
+        path = _tmp_file(["h", "a\t1\t2\t3", "b\t1\t2\t3\t90\textra", "c\t1\t2\t3\t90"])
+        try:
+            self.assertEqual(lt.load_coverage(path, 50), {"b", "c"})
+        finally:
+            os.remove(path)
+
+    def test_evidence_skips_short_lines_and_requires_exactly_yes(self):
+        path = _tmp_file(["reference\tcredible\tdiscriminatory_reads",
+                          "101\tyes", "102\tyes\t7", "103\tzzz\t8", "104\tno\t9"])
+        try:
+            self.assertEqual(lt.load_evidence(path), {"102": 7})
+        finally:
+            os.remove(path)
+
+    def test_trace_stops_at_root_even_if_root_has_parents_entry(self):
+        lt.taxon_trace.cache_clear()
+        lt.parents.clear(); lt.rank_dict.clear(); lt.names.clear()
+        lt.parents.update({"1": "0", "0": "1", "5": "1"})
+        lt.rank_dict.update({"1": "domain", "0": "x", "5": "species"})
+        self.assertEqual(lt.taxon_trace("5")[0], "domain|species")
+
+
+class RunTests(unittest.TestCase):
+    NODES = ["1\t|\t1\t|\tdomain\t|", "10\t|\t1\t|\tkingdom\t|",
+             "20\t|\t10\t|\tspecies\t|", "21\t|\t10\t|\tspecies\t|",
+             "22\t|\t21\t|\tsubspecies\t|", "99\t|\t10\t|\tspecies\t|"]
+    NAMES = ["1\t|\troot\t|\t\t|\tscientific name\t|", "10\t|\tKing dom\t|\t\t|\tscientific name\t|",
+             "20\t|\tAlpha one\t|\t\t|\tscientific name\t|", "21\t|\tBeta two\t|\t\t|\tscientific name\t|",
+             "22\t|\tBeta sub\t|\t\t|\tscientific name\t|", "99\t|\tGamma\t|\t\t|\tscientific name\t|"]
+
+    @staticmethod
+    def paf(name, length, ref, mapq):
+        return "\t".join([name, str(length), "0", "50", "+", ref, "1000", "0", "50", "50", "50", str(mapq)])
+
+    def go(self, reads, evidence, cov, group=False):
+        lt.taxon_trace.cache_clear()
+        for dct in (lt.parents, lt.rank_dict, lt.names):
+            dct.clear()
+        files = {k: _tmp_file(v) for k, v in dict(nodes=self.NODES, names=self.NAMES, paf=reads,
+                                                   cov=cov, ev=evidence).items()}
+        out = tempfile.mkdtemp() + "/o"
+        args = types.SimpleNamespace(Nodes=files["nodes"], Names=files["names"], PAF=files["paf"],
+                                     Coverage=files["cov"], Evidence=files["ev"], output=out,
+                                     CovThreshold=50, TaxonomicHierarchy="species", GroupByTaxid=group)
+        buf = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(buf):
+                lt.run(args)
+            read = lambda x: pathlib.Path(out + x).read_text()
+            return buf.getvalue(), read(".txt"), read(".ref_summary.txt")
+        finally:
+            for f in files.values():
+                os.remove(f)
+
+    COV = ["reference\tref_length\tmean_coverage\tstd_coverage\tpct_covered"] + \
+          [f"{r}\t100\t1\t1\t100" for r in ("10", "20", "22", "20|accA", "20|accB")]
+    EV = ["reference\tdiscriminatory_reads\tcredible", "10\t5\tyes", "20\t30\tyes", "22\t10\tyes"]
+
+    def test_run_writes_weights_summary_and_counts(self):
+        reads = [self.paf("r1", 111, "20", 11), self.paf("r2", 222, "20", 5), self.paf("r2", 999, "22", 7),
+                 self.paf("r3", 333, "22", 33), self.paf("r5", 555, "22", 44), self.paf("r6", 666, "10", 6),
+                 self.paf("r4", 444, "99", 9)]
+        stdout, table, summary = self.go(reads, self.EV, self.COV)
+        row = lambda *f: "\t".join(f) + "\n"
+        self.assertEqual(table, "SeqID\tTaxID\tLength\tMappingQuality\t" + "\t".join(lt.RANKS) + "\tWeight\n"
+                         + row("r1", "20", "111", "11", "root", "King_dom", "NA", "NA", "NA", "NA", "NA", "Alpha_one", "NA", "1")
+                         + row("r2", "20", "222", "5", "root", "King_dom", "NA", "NA", "NA", "NA", "NA", "Alpha_one", "NA", "0.75")
+                         + row("r2", "22", "222", "5", "root", "King_dom", "NA", "NA", "NA", "NA", "NA", "Beta_two", "Beta_sub", "0.25")
+                         + row("r3", "22", "333", "33", "root", "King_dom", "NA", "NA", "NA", "NA", "NA", "Beta_two", "Beta_sub", "1")
+                         + row("r5", "22", "555", "44", "root", "King_dom", "NA", "NA", "NA", "NA", "NA", "Beta_two", "Beta_sub", "1")
+                         + row("r6", "10", "666", "6", "root", "King_dom", "NA", "NA", "NA", "NA", "NA", "NA", "NA", "1"))
+        self.assertEqual(summary, "ref_name\ttaxid\ttaxon_name\tspecies_name\tsubspecies_name\tread_count\n"
+                         + row("22", "22", "Beta_two", "Beta_two", "Beta_sub", "3")
+                         + row("20", "20", "Alpha_one", "Alpha_one", "NA", "2")
+                         + row("10", "10", "King_dom", "Unknown_sp", "NA", "1"))
+        self.assertIn("Reads assigned: 5, of which 1 are compatible with several credible references", stdout)
+        self.assertIn("reads without a credible reference: 1\n", stdout)
+        self.assertIn("passing the coverage threshold as well: 3\n", stdout)
+
+    def test_run_counts_unassigned_and_shared_exactly(self):
+        reads = [self.paf("a", 10, "99", 1), self.paf("b", 10, "98", 1), self.paf("c", 10, "20", 1),
+                 self.paf("c", 10, "22", 1), self.paf("d", 10, "20", 1), self.paf("d", 10, "22", 1)]
+        stdout, _, _ = self.go(reads, self.EV, self.COV)
+        self.assertIn("Reads assigned: 2, of which 2 are", stdout)
+        self.assertIn("reads without a credible reference: 2\n", stdout)
+
+    def test_group_by_taxid_names_the_unit_by_its_best_reference(self):
+        reads = [self.paf(f"g{i}", 10, ref, 1) for i, ref in
+                 enumerate(["20|accA", "20|accA", "20|accB", "20|accB"])]
+        stdout, table, summary = self.go(reads, self.EV, self.COV, group=True)
+        self.assertEqual(summary.splitlines()[1].split("\t"),
+                         ["20|accB", "20", "Alpha_one", "Alpha_one", "NA", "4"])
+        self.assertEqual(table.count("\n"), 5)
 
 
 if __name__ == "__main__":
