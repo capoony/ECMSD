@@ -200,6 +200,57 @@ class JudgeTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("low_discriminatory_breadth", why)
 
+    @staticmethod
+    def tiled(nm_reads=5, dups=5):
+        # 20 non-overlapping 50 bp reads cover the 1000 bp reference once; the first nm_reads have 1 mismatch;
+        # the first dups reads are repeated at the same position (PCR duplicates)
+        lines = [aln(f"d{i}", "A", i * 50, dm=20, NM=1 if i < nm_reads else 0) for i in range(20)]
+        lines += [aln(f"x{i}", "A", i * 50, dm=20) for i in range(dups)]
+        return collect(lines)[0]["A"]
+
+    def test_metrics_are_exact_for_tiled_reads(self):
+        m, ok, why = ar.judge(self.tiled(), 20, 100, 1)
+        self.assertEqual((ok, why), (True, []))
+        self.assertEqual((m["compat_breadth"], m["disc_breadth"]), (100.0, 100.0))
+        self.assertEqual((m["compat_depth"], m["disc_depth"]), (1.0, 1.0))
+        self.assertAlmostEqual(m["disc_ident"], 0.995)  # 5 mismatches in 1000 aligned bases
+        self.assertEqual(m["disc_exact"], 0.75)
+        self.assertAlmostEqual(m["dup_frac"], 0.2)  # 5 duplicates among 25 reads
+
+    def test_breadth_depth_and_duplicates_are_not_rounded(self):
+        # 3 reads of 33 bp on 1000 bp: 9.9 % covered, depth 0.099
+        refs, _ = collect([aln(f"d{i}", "A", i * 50, i * 50 + 33, dm=20) for i in range(3)])
+        m, _, _ = ar.judge(refs["A"], 0, 0, 0)
+        for k in ("compat_breadth", "disc_breadth"):
+            self.assertAlmostEqual(m[k], 9.9)
+        for k in ("compat_depth", "disc_depth"):
+            self.assertAlmostEqual(m[k], 0.099)
+        self.assertEqual(ar.judge(self.tiled(dups=0), 0, 0, 0)[0]["dup_frac"], 0.0)
+        self.assertEqual(ar.judge(self.tiled(dups=20), 0, 0, 0)[0]["dup_frac"], 0.5)
+
+    def test_thresholds_accept_the_value_itself_and_reject_anything_above(self):
+        ev = self.tiled()
+        m, _, _ = ar.judge(ev, 0, 0, 0)
+        at = (ev.disc, m["disc_breadth"], m["disc_even"], m["window_ratio"])
+        self.assertEqual(ar.judge(ev, *at)[1:], (True, []))
+        for i, reason in enumerate(["few_discriminatory_reads", "low_discriminatory_breadth",
+                                    "uneven_discriminatory_coverage", "clustered_discriminatory_reads"]):
+            above = list(at)
+            above[i] += 1e-6
+            self.assertEqual(ar.judge(ev, *above)[1:], (False, [reason]), reason)
+
+    def test_reference_without_alignments_has_no_ratios(self):
+        for length in (1000, 0):
+            m, ok, _ = ar.judge(ar.RefEvidence(length), 0, 0, 0)
+            self.assertTrue(ok)
+            self.assertEqual([m[k] for k in ("compat_breadth", "disc_breadth", "compat_depth", "disc_depth")], [0.0] * 4)
+            self.assertEqual([m[k] for k in ("disc_ident", "disc_exact", "decline", "dup_frac", "breadth_ratio",
+                                             "window_ratio")], [None] * 6)
+
+    def test_missing_window_ratio_counts_as_zero(self):
+        m, ok, why = ar.judge(ar.RefEvidence(1000), 0, 0, 0, min_window_ratio=0.5)
+        self.assertEqual((ok, why), (False, ["clustered_discriminatory_reads"]))
+
 
 class SpatialTests(unittest.TestCase):
 
