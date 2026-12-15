@@ -3,6 +3,7 @@ import math
 import os
 import sys
 import tempfile
+import types
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -262,6 +263,72 @@ def self_lines():
     lines = [aln(f"d{i}", "7", i * 60, dm=20) for i in range(5)]
     lines += [aln("s", "7", 700, nc=2), aln("s", "8", 700, nc=2)]
     return lines
+
+
+class CallGroupingTests(unittest.TestCase):
+    """ar.call on hand-made evidence: overlap thresholds, group ids and reason text."""
+
+    @staticmethod
+    def ev(disc, compat, co=None, limit=0):
+        return types.SimpleNamespace(disc=disc, compat=compat, co=co or {}, limit=limit)
+
+    @staticmethod
+    def run_call(refs, order=None, metrics=None, **kw):
+        ok = {"decline": None, "breadth_ratio": None}
+        return ar.call(refs, {r: (metrics or ok) for r in refs}, order or list(refs), 20, **kw)
+
+    def test_overlap_at_max_overlap_is_listed_but_not_grouped(self):
+        c = self.run_call({"A": self.ev(100, 75, {"B": 50}), "B": self.ev(90, 75)})
+        self.assertEqual(c["A"], ("B:0.50", "confident", "-", "-"))
+        self.assertEqual(c["B"], ("A:0.50", "confident", "-", "-"))
+
+    def test_overlap_above_max_overlap_groups(self):
+        c = self.run_call({"A": self.ev(100, 75, {"B": 51}), "B": self.ev(90, 75)})
+        self.assertEqual(c["A"], ("B:0.52", "ambiguous", "G1", "shares>0.5_with:B"))
+        self.assertEqual(c["B"], ("A:0.52", "ambiguous", "G1", "shares>0.5_with:A"))
+
+    def test_overlap_is_listed_from_0_05_upwards(self):
+        listed = self.run_call({"A": self.ev(100, 11, {"B": 1}), "B": self.ev(90, 10)})
+        self.assertEqual(listed["A"][0], "B:0.05")  # 1 / 20
+        unlisted = self.run_call({"A": self.ev(100, 12, {"B": 1}), "B": self.ev(90, 10)})
+        self.assertEqual(unlisted["A"][0], "-")  # 1 / 21
+
+    def test_overlap_list_is_sorted_by_descending_share(self):
+        refs = {"A": self.ev(300, 100, {"B": 20, "C": 60}), "B": self.ev(200, 100), "C": self.ev(100, 100)}
+        c = self.run_call(refs, max_overlap=0.9)
+        self.assertEqual(c["A"][0], "C:0.43,B:0.11")
+
+    def test_chain_of_overlaps_is_one_group_of_three(self):
+        # A~B and B~C share most reads, A and C none; input order is not the disc order
+        refs = {"A": self.ev(300, 100, {"B": 80}), "B": self.ev(200, 100, {"C": 80}), "C": self.ev(100, 100)}
+        c = self.run_call(refs, order=["C", "A", "B"])
+        self.assertEqual({r: c[r][2] for r in c}, {"A": "G1", "B": "G1", "C": "G1"})
+        self.assertEqual(c["A"][3], "shares>0.5_with:B,C")
+        self.assertEqual(c["B"][3], "shares>0.5_with:A,C")
+        self.assertEqual(c["B"][0], "A:0.67,C:0.67")
+
+    def test_groups_are_numbered_by_descending_evidence(self):
+        refs = {"A": self.ev(300, 100, {"B": 80}), "B": self.ev(200, 100), "C": self.ev(150, 100, {"D": 80}),
+                "D": self.ev(100, 100), "E": self.ev(120, 100)}
+        c = self.run_call(refs)
+        self.assertEqual([c[r][2] for r in "ABCDE"], ["G1", "G1", "G2", "G2", "-"])
+
+    def test_cutoffs_are_inclusive_of_the_good_side(self):
+        m = {"decline": 0.9, "breadth_ratio": 0.5}
+        c = self.run_call({"A": self.ev(30, 100, limit=10)}, metrics=m)  # 30 - 10 == min_disc_reads
+        self.assertEqual(c["A"], ("-", "confident", "-", "-"))
+        c = self.run_call({"A": self.ev(30, 100, limit=11)}, metrics=m)
+        self.assertEqual(c["A"][1:], ("low_evidence", "-", "credible_only_with_reads_at_N_limit"))
+
+    def test_decline_and_breadth_below_cutoff_are_poor_fit(self):
+        c = self.run_call({"A": self.ev(100, 100)}, metrics={"decline": 0.89, "breadth_ratio": 0.49})
+        self.assertEqual(c["A"][1:], ("poor_fit", "-", "edit_distance_decline<0.9;breadth_ratio<0.5"))
+
+    def test_non_top_reference_without_compatible_reads_is_not_unresolved(self):
+        # Z is the top reference although its name sorts last; A has no compatible reads: no division
+        c = self.run_call({"Z": self.ev(100, 100), "A": self.ev(50, 0)})
+        self.assertEqual(c["A"][1], "confident")
+        self.assertEqual(c["Z"][1], "confident")
 
 
 class CallTests(unittest.TestCase):
