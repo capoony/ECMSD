@@ -51,6 +51,10 @@ class OpenerTests(unittest.TestCase):
         self.assertEqual([[f[0] + ":" + f[5] for f in g] for g in common.iter_reads(lines)],
                          [["a/1:7", "a/1:9"], ["a/2:7"], ["b:9"]])
 
+    def test_iter_reads_skips_lines_with_fewer_than_12_fields(self):
+        line = lambda n, r: "\t".join([r, "50", "0", "50", "+", "7", "100", "0", "50", "50", "50", "0"][:n]) + "\n"
+        self.assertEqual([g[0][0] for g in common.iter_reads([line(11, "a"), line(12, "b")])], ["b"])
+
 
 if __name__ == "__main__":
     unittest.main()
