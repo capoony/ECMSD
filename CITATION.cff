@@ -10,6 +10,7 @@ authors:
     given-names: Martin
   - family-names: Saadain
     given-names: Sarah
+    orcid: "https://orcid.org/0000-0001-7517-9103"
 preferred-citation:
   type: article
   title: "pastForward: a Snakemake pipeline for ancient and historical DNA with eukaryote-wide taxonomic screening and tracking of copy-number variation"
@@ -19,6 +20,7 @@ preferred-citation:
   authors:
     - family-names: Saadain
       given-names: Sarah
+      orcid: "https://orcid.org/0000-0001-7517-9103"
     - family-names: Kapun
       given-names: Martin
     - family-names: Kofler
