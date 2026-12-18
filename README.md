@@ -1,4 +1,5 @@
 # ECMSD - Efficient Comprehensive Mitochondrial Sequence Detection Pipeline
+[![DOI](https://zenodo.org/badge/github/1015380967.svg)](https://doi.org/10.5281/zenodo.25387234)
 
 ## Overview
 
